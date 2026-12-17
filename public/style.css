@@ -1,0 +1,96 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: system-ui, sans-serif;
+  background: #14161c; color: #eee;
+}
+.hidden { display: none !important; }
+.tela { max-width: 900px; margin: 0 auto; padding: 20px; }
+h1, h2 { text-align: center; }
+input {
+  display: block; width: 100%; max-width: 320px; margin: 8px auto;
+  padding: 10px; border-radius: 8px; border: 1px solid #444;
+  background: #222633; color: #eee; font-size: 16px;
+}
+button {
+  padding: 10px 14px; margin: 4px; border: 0; border-radius: 8px;
+  background: #4c6ef5; color: #fff; font-size: 15px; cursor: pointer;
+}
+button:disabled { background: #444; color: #888; cursor: not-allowed; }
+button.perigo { background: #c92a2a; }
+button.neutro { background: #555; }
+#tela-inicio, #tela-lobby { text-align: center; }
+#tela-inicio button, #tela-lobby button { display: block; margin: 8px auto; }
+#lobby-lista { list-style: none; padding: 0; }
+#lobby-lista li { padding: 6px; background: #222633; margin: 4px auto; max-width: 260px; border-radius: 6px; }
+
+#mesa { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.jogador {
+  background: #222633; border: 2px solid transparent; border-radius: 10px;
+  padding: 10px; min-width: 150px; text-align: center;
+}
+.jogador.vez { border-color: #fcc419; }
+.jogador.morto { opacity: .4; }
+.cartas { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
+.carta {
+  position: relative; width: 90px; height: 126px; border-radius: 8px;
+  overflow: hidden; display: flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 12px; font-weight: bold; padding: 0;
+  border: 2px solid #fff3; background: #3b3f55;
+}
+.carta img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.carta .nome-carta {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: #000a; font-size: 11px; padding: 2px 0;
+}
+.carta.revelada { opacity: .55; filter: grayscale(1); }
+.carta.minha { outline: 2px dashed #fff8; }
+.carta.clicavel { cursor: pointer; outline: 3px solid #fcc419; }
+
+#acoes { margin: 18px 0; padding: 14px; background: #1d2030; border-radius: 10px; text-align: center; }
+#acoes .info { margin-bottom: 10px; font-size: 17px; }
+#log {
+  background: #0e1015; border-radius: 10px; padding: 10px;
+  height: 200px; overflow-y: auto; font-size: 14px;
+}
+#log div { padding: 2px 0; border-bottom: 1px solid #ffffff10; }
+#erro {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+  background: #c92a2a; padding: 10px 18px; border-radius: 8px;
+  display: none; z-index: 10;
+}
+
+
+/* Carta de consulta: lado direito, do meio da tela para baixo */
+:root { --ref-w: min(340px, calc((50vh - 40px) * 5 / 7)); }
+
+#tela-jogo {
+  max-width: 1400px;
+  padding-right: calc(var(--ref-w) + 40px);
+}
+
+#ref-carta {
+  position: fixed; right: 16px; bottom: 16px;
+  width: var(--ref-w); aspect-ratio: 5 / 7;
+  perspective: 1000px; cursor: pointer; z-index: 5;
+}
+#ref-carta .ref-inner {
+  position: relative; width: 100%; height: 100%;
+  transition: transform .6s; transform-style: preserve-3d;
+}
+#ref-carta.virada .ref-inner { transform: rotateY(180deg); }
+#ref-carta .ref-face {
+  position: absolute; inset: 0; border-radius: 12px; overflow: hidden;
+  backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  border: 2px solid #fff4; background: #2b2f45; box-shadow: 0 4px 14px #000a;
+}
+#ref-carta .ref-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#ref-carta .ref-verso { transform: rotateY(180deg); }
+
+/* Celular / tela estreita: carta menor, área do jogo sobe para não ficar por baixo */
+@media (max-width: 700px) {
+  :root { --ref-w: 130px; }
+  #tela-jogo {
+    padding-right: 20px;
+    padding-bottom: calc(var(--ref-w) * 1.4 + 30px);
+  }
+}

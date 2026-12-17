@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Coup Online</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="tela-inicio" class="tela">
+    <h1>👑 Coup</h1>
+    <input id="nome" placeholder="Seu nome" maxlength="16" />
+    <button id="btn-criar">Criar sala</button>
+    <hr />
+    <input id="codigo" placeholder="Código da sala" maxlength="4" />
+    <button id="btn-entrar">Entrar na sala</button>
+  </div>
+
+  <div id="tela-lobby" class="tela hidden">
+    <h2>Sala <span id="lobby-codigo"></span></h2>
+    <p>Envie este código para seus amigos.</p>
+    <ul id="lobby-lista"></ul>
+    <button id="btn-iniciar">Iniciar partida</button>
+    <p id="lobby-aviso"></p>
+  </div>
+
+    <div id="tela-jogo" class="tela hidden">
+    <div id="mesa"></div>
+    <div id="acoes"></div>
+    <div id="log"></div>
+
+    <div id="ref-carta" title="Clique para virar a carta">
+      <div class="ref-inner">
+        <div class="ref-face ref-frente"><img src="img/personagens.png" alt="Personagens" /></div>
+        <div class="ref-face ref-verso"><img src="img/resumo.png" alt="Resumo do turno" /></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="erro"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="client.js"></script>
+</body>
+</html>
