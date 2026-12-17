@@ -190,3 +190,84 @@ hr { border: 0; border-top: 1px solid #d4af3744; margin: 22px auto; max-width: 3
     padding-bottom: calc(var(--ref-w) * 1.4 + 30px);
   }
 }
+/* =============== Novidades: conexão, som, barra, chat =============== */
+button { touch-action: manipulation; }
+button.mini { padding: 6px 10px; font-size: 14px; margin: 2px; }
+
+#conexao {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: #c92a2a; color: #fff; text-align: center; padding: 8px; font-weight: 700;
+}
+#btn-som { position: fixed; top: 10px; right: 10px; z-index: 20; margin: 0; font-size: 18px; }
+
+#barra {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 8px; padding-right: 50px;
+  font-family: 'Cinzel', Georgia, serif; color: var(--dourado);
+}
+
+#chat-box {
+  margin-top: 14px; padding: 10px; text-align: left;
+  background: #12060a; border: 1px solid #d4af3733; border-radius: 10px;
+}
+#chat-msgs { height: 120px; overflow-y: auto; font-size: 14px; margin-bottom: 8px; }
+.cmsg { padding: 2px 0; word-break: break-word; }
+.cmsg b { color: var(--dourado-claro); }
+#reacoes { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+#chat-box .reacao-btn { font-size: 20px; padding: 4px 8px; margin: 2px; display: inline-block; }
+#chat-entrada { display: flex; gap: 6px; }
+#chat-entrada input { margin: 0; max-width: none; flex: 1; }
+#chat-box #chat-enviar { margin: 0; display: inline-block; }
+#tela-lobby #chat-box button { display: inline-block; margin: 2px; }
+#tela-lobby #chat-box #chat-enviar { margin: 0; }
+
+/* =============== Histórico colorido =============== */
+#log div { display: flex; gap: 6px; align-items: baseline; }
+.l-ic { flex: 0 0 auto; }
+.l-info { color: #e6dccd; }
+.l-moeda { color: #f1d77a; }
+.l-contesta { color: #ff6b6b; }
+.l-golpe { color: #ffa94d; }
+.l-perda { color: #ff8787; }
+.l-vitoria { color: #69db7c; font-weight: 700; }
+.l-bloqueio { color: #74c0fc; }
+.l-turno { color: #a89a8a; font-style: italic; }
+.l-troca { color: #da77f2; }
+
+/* =============== Animações de moedas, cartas e reações =============== */
+.voando {
+  position: fixed; z-index: 50; pointer-events: none;
+  font-size: 26px; margin: -14px 0 0 -14px;
+  transition: transform .85s ease-in-out;
+}
+.carta-voando {
+  width: 34px; height: 48px; margin: -24px 0 0 -17px;
+  border: 2px solid #b08d2e; border-radius: 5px;
+  background: #3b0f1c url(img/verso.png) center / cover;
+}
+.reacao-flutuante {
+  position: fixed; z-index: 60; pointer-events: none;
+  font-size: 38px; margin: -20px 0 0 -20px;
+  animation: flutua 1.6s ease-out forwards;
+}
+@keyframes flutua {
+  0%   { transform: translateY(0) scale(.6); opacity: 0; }
+  15%  { transform: translateY(-10px) scale(1.2); opacity: 1; }
+  100% { transform: translateY(-90px) scale(1); opacity: 0; }
+}
+.jogador.offline { opacity: .6; }
+
+/* =============== Celular =============== */
+@media (max-width: 700px) {
+  h1 { font-size: 2.2rem; }
+  .jogador { flex: 1 1 calc(50% - 14px); min-width: 0; max-width: calc(50% - 7px); }
+  .carta { width: 84px; height: 118px; }
+  #mesa .carta { width: 58px; height: 82px; }
+  #acoes button {
+    display: block; width: 100%; margin: 6px 0;
+    padding: 14px 10px; font-size: 16px; min-height: 48px;
+  }
+  #log { height: 150px; }
+  #chat-msgs { height: 100px; }
+  #chat-box .reacao-btn { font-size: 24px; padding: 6px 10px; }
+}

@@ -69,6 +69,7 @@ class Game {
     this.swapInfo = null;
     this.winner = null;
     this.logs = [];
+    this.logSeq = 0;
     this.log(`A partida começou! ${this.cur().name} joga primeiro.`);
   }
 
@@ -79,6 +80,7 @@ class Game {
   hidden(p) { return p.cards.filter((c) => !c.revealed).length; }
   log(msg) {
     this.logs.push(msg);
+    this.logSeq++;
     if (this.logs.length > 80) this.logs.shift();
   }
 
@@ -524,6 +526,7 @@ class Game {
       turn: this.cur().id,
       winner: this.winner,
       logs: this.logs,
+      logSeq: this.logSeq,
       deckCount: this.deck.length,
       players: this.players.map((p) => ({
         id: p.id,

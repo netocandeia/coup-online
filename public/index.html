@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <div id="conexao" class="hidden">📡 Conexão perdida. Reconectando...</div>
+  <button id="btn-som" class="mini" title="Ligar/desligar sons">🔊</button>
+
   <div id="tela-inicio" class="tela">
     <h1>👑 Coup</h1>
     <input id="nome" placeholder="Seu nome" maxlength="16" />
@@ -25,18 +28,35 @@
     <ul id="lobby-lista"></ul>
     <button id="btn-iniciar">Iniciar partida</button>
     <p id="lobby-aviso"></p>
+    <div id="lobby-chat-slot"></div>
+    <button id="btn-sair-lobby" class="neutro">Sair da sala</button>
   </div>
 
-    <div id="tela-jogo" class="tela hidden">
+  <div id="tela-jogo" class="tela hidden">
+    <div id="barra">
+      <span id="barra-info"></span>
+      <button id="btn-sair" class="mini neutro">🚪 Sair</button>
+    </div>
     <div id="mesa"></div>
     <div id="acoes"></div>
     <div id="log"></div>
+    <div id="jogo-chat-slot"></div>
 
     <div id="ref-carta" title="Clique para virar a carta">
       <div class="ref-inner">
         <div class="ref-face ref-frente"><img src="img/personagens.png" alt="Personagens" /></div>
         <div class="ref-face ref-verso"><img src="img/resumo.png" alt="Resumo do turno" /></div>
       </div>
+    </div>
+  </div>
+
+  <!-- O chat é movido pelo client.js para o lobby ou para a tela do jogo -->
+  <div id="chat-box" class="hidden">
+    <div id="chat-msgs"></div>
+    <div id="reacoes"></div>
+    <div id="chat-entrada">
+      <input id="chat-input" maxlength="200" placeholder="Escreva uma mensagem..." autocomplete="off" />
+      <button id="chat-enviar">Enviar</button>
     </div>
   </div>
 
