@@ -51,6 +51,8 @@ const ACOES = {
 const CUSTO = { golpe: 7, assassinar: 3 };
 const COM_ALVO = ['golpe', 'assassinar', 'extorquir', 'examinar'];
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
+const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
+const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,6 +63,50 @@ function el(tag, cls, txt) {
   return e;
 }
 
+// ================= avatar =================
+let avatar = { emoji: lerLocal('coup_av_emoji') || AVATARES[0], cor: lerLocal('coup_av_cor') || CORES[0] };
+if (!AVATARES.includes(avatar.emoji)) avatar.emoji = AVATARES[0];
+if (!CORES.includes(avatar.cor)) avatar.cor = CORES[0];
+
+function avatarEl(av, extra) {
+  const a = av || { emoji: '🙂', cor: '#868e96' };
+  const e = el('span', 'avatar' + (extra ? ' ' + extra : ''), a.emoji);
+  e.style.background = a.cor;
+  return e;
+}
+
+function montarSeletorAvatar() {
+  $('av-preview').innerHTML = '';
+  $('av-preview').appendChild(avatarEl(avatar, 'grande'));
+
+  const em = $('av-emojis');
+  em.innerHTML = '';
+  AVATARES.forEach((emoji) => {
+    const b = el('button', emoji === avatar.emoji ? 'sel' : '', emoji);
+    b.onclick = () => {
+      avatar.emoji = emoji;
+      gravarLocal('coup_av_emoji', emoji);
+      montarSeletorAvatar();
+    };
+    em.appendChild(b);
+  });
+
+  const co = $('av-cores');
+  co.innerHTML = '';
+  CORES.forEach((cor) => {
+    const b = el('button', cor === avatar.cor ? 'sel' : '');
+    b.style.background = cor;
+    b.title = 'Cor';
+    b.onclick = () => {
+      avatar.cor = cor;
+      gravarLocal('coup_av_cor', cor);
+      montarSeletorAvatar();
+    };
+    co.appendChild(b);
+  });
+}
+montarSeletorAvatar();
+
 // ================= estado local =================
 let ultimo = null; // último estado recebido (usado pelo botão Cancelar)
 let cartasAnteriores = {};
@@ -69,6 +115,8 @@ let logSeqAnterior = null;
 let faseAnterior = null;
 let agiaAntes = false;
 let chatMsgs = [];
+let vitoriaFechada = false;
+let confeteFeito = false;
 
 function resetarEstado() {
   cartasAnteriores = {};
@@ -76,6 +124,9 @@ function resetarEstado() {
   logSeqAnterior = null;
   faseAnterior = null;
   agiaAntes = false;
+  vitoriaFechada = false;
+  confeteFeito = false;
+  $('vitoria').classList.add('hidden');
   piscar(false);
 }
 
@@ -190,13 +241,26 @@ function nomeDigitado() {
   gravarLocal('coup_nome', n);
   return n;
 }
-$('btn-criar').onclick = () => socket.emit('criar_sala', nomeDigitado());
-$('btn-entrar').onclick = () => socket.emit('entrar_sala', { code: $('codigo').value, nome: nomeDigitado() });
+$('btn-criar').onclick = () => socket.emit('criar_sala', { nome: nomeDigitado(), avatar });
+$('btn-entrar').onclick = () => socket.emit('entrar_sala', { code: $('codigo').value, nome: nomeDigitado(), avatar });
 $('btn-iniciar').onclick = () => socket.emit('iniciar');
 $('btn-sair-lobby').onclick = () => socket.emit('sair');
 $('btn-sair').onclick = () => {
   if (souEspectador || confirm('Sair da partida? Você será eliminado.')) socket.emit('sair');
 };
+
+function renderPlacar(cont, placar, partidas) {
+  cont.innerHTML = '';
+  if (!partidas || !placar || !placar.length) return;
+  cont.appendChild(el('div', 'placar-titulo', '🏅 Placar da sessão (' + partidas + ' partida' + (partidas > 1 ? 's' : '') + ')'));
+  placar.forEach((x) => {
+    const l = el('div', 'placar-linha');
+    l.appendChild(avatarEl(x.avatar));
+    l.appendChild(el('span', 'placar-nome', x.nome));
+    l.appendChild(el('span', 'placar-vit', x.vitorias + ' 🏆'));
+    cont.appendChild(l);
+  });
+}
 
 socket.on('lobby', (d) => {
   meuId = d.meuId;
@@ -207,9 +271,15 @@ socket.on('lobby', (d) => {
   $('lobby-codigo').textContent = d.code;
   const ul = $('lobby-lista');
   ul.innerHTML = '';
-  d.players.forEach((p) =>
-    ul.appendChild(el('li', '', p.name + (p.id === d.host ? ' 👑' : '') + (p.online === false ? ' 📴' : '') + (p.id === meuId ? ' (você)' : '')))
-  );
+  d.players.forEach((p) => {
+    const li = el('li');
+    li.appendChild(avatarEl(p.avatar));
+    li.appendChild(
+      document.createTextNode(p.name + (p.id === d.host ? ' 👑' : '') + (p.online === false ? ' 📴' : '') + (p.id === meuId ? ' (você)' : ''))
+    );
+    ul.appendChild(li);
+  });
+  renderPlacar($('lobby-placar'), d.placar, d.partidas);
   const souHost = d.host === meuId;
   $('btn-iniciar').classList.toggle('hidden', !souHost);
   $('lobby-aviso').textContent = souHost ? 'Mínimo de 2 jogadores.' : 'Aguardando o anfitrião iniciar...';
@@ -333,6 +403,97 @@ function animarCartasDoBaralho(s, novas) {
   });
 }
 
+// ================= tela de vitória =================
+function lancarConfete() {
+  const box = $('confete');
+  box.innerHTML = '';
+  const cores = ['#f1d77a', '#d4af37', '#c92a2a', '#7048e8', '#2f9e44', '#1c7ed6', '#f4eadb'];
+  for (let i = 0; i < 90; i++) {
+    const p = el('div', 'confete-peca');
+    p.style.left = Math.random() * 100 + 'vw';
+    p.style.background = cores[i % cores.length];
+    p.style.animationDuration = 2.5 + Math.random() * 2.5 + 's';
+    p.style.animationDelay = Math.random() * 1.2 + 's';
+    box.appendChild(p);
+  }
+  setTimeout(() => (box.innerHTML = ''), 7500);
+}
+
+function botoesFimDeJogo(d, alvo, comFechar) {
+  if (comFechar) {
+    const f = el('button', 'neutro', 'Fechar');
+    f.onclick = () => {
+      vitoriaFechada = true;
+      renderJogo(ultimo);
+    };
+    alvo.appendChild(f);
+  }
+  if (d.host === meuId) {
+    const r = el('button', '', '🔁 Revanche');
+    r.onclick = () => socket.emit('revanche');
+    const l = el('button', 'neutro', 'Voltar ao lobby');
+    l.onclick = () => socket.emit('reiniciar');
+    alvo.appendChild(r);
+    alvo.appendChild(l);
+  } else {
+    alvo.appendChild(el('div', '', 'Aguardando o anfitrião...'));
+  }
+}
+
+function renderVitoria(d, s) {
+  const r = s.resumo;
+  const c = $('vitoria-conteudo');
+  c.innerHTML = '';
+  const venc = r && r.ranking[0];
+  const pv = venc ? s.players.find((p) => p.id === venc.id) : null;
+
+  c.appendChild(el('div', 'vit-coroa', '👑'));
+  c.appendChild(el('div', 'vit-titulo', 'Vencedor'));
+  if (pv) {
+    const av = el('div');
+    av.appendChild(avatarEl(pv.avatar, 'grande'));
+    c.appendChild(av);
+  }
+  c.appendChild(el('div', 'vit-nome', venc ? venc.name : s.winner));
+
+  if (r) {
+    c.appendChild(el('div', 'vit-sub', 'Classificação'));
+    const ol = el('ul', 'vit-rank');
+    r.ranking.forEach((o, i) => {
+      const li = el('li');
+      li.appendChild(el('span', 'vit-pos', i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1 + 'º'));
+      const jp = s.players.find((p) => p.id === o.id);
+      li.appendChild(avatarEl(jp ? jp.avatar : null));
+      li.appendChild(el('span', '', o.name));
+      if (o.saiu) li.appendChild(el('span', 'vit-obs', ' (saiu da partida)'));
+      ol.appendChild(li);
+    });
+    c.appendChild(ol);
+
+    c.appendChild(el('div', 'vit-sub', 'Contestações'));
+    const t = el('table', 'vit-tabela');
+    const cab = el('tr');
+    ['Jogador', 'Feitas', 'Certas'].forEach((h) => cab.appendChild(el('th', '', h)));
+    t.appendChild(cab);
+    r.stats.forEach((x) => {
+      const tr = el('tr');
+      tr.appendChild(el('td', '', x.name));
+      tr.appendChild(el('td', '', String(x.contestacoes)));
+      tr.appendChild(el('td', '', String(x.acertos)));
+      t.appendChild(tr);
+    });
+    c.appendChild(t);
+  }
+
+  const pl = el('div', 'placar');
+  renderPlacar(pl, d.placar, d.partidas);
+  c.appendChild(pl);
+
+  const b = $('vitoria-botoes');
+  b.innerHTML = '';
+  botoesFimDeJogo(d, b, true);
+}
+
 // ================= jogo =================
 socket.on('state', (d) => renderJogo(d));
 
@@ -394,6 +555,13 @@ function renderJogo(d) {
   mostrar('tela-jogo');
   const eu = s.players.find((p) => p.id === meuId);
 
+  // nova partida (revanche): zera o que era da partida anterior
+  if (faseAnterior === 'over' && s.phase !== 'over') {
+    cartasAnteriores = {};
+    moedasAnteriores = {};
+    logSeqAnterior = null;
+  }
+
   $('barra-info').textContent =
     'Sala ' + d.code + (d.espectadores ? ' · 👁 ' + d.espectadores : '') + (souEspectador ? ' · Você está assistindo' : '');
 
@@ -433,9 +601,13 @@ function renderJogo(d) {
     box.style.left = x + '%';
     box.style.top = y + '%';
     if (ehVez) box.appendChild(el('div', 'selo-vez', 'VEZ'));
-    box.appendChild(
-      el('div', 'nome', p.name + (p.id === meuId ? ' (você)' : '') + (p.online === false && p.alive ? ' 📴' : ''))
+
+    const linhaNome = el('div', 'nome');
+    linhaNome.appendChild(avatarEl(p.avatar));
+    linhaNome.appendChild(
+      el('span', 'nome-txt', p.name + (p.id === meuId ? ' (você)' : '') + (p.online === false && p.alive ? ' 📴' : ''))
     );
+    box.appendChild(linhaNome);
     box.appendChild(el('div', 'moedas', '🪙 ' + p.coins));
 
     const cartas = el('div', 'cartas');
@@ -469,13 +641,13 @@ function renderJogo(d) {
 
   if (s.phase === 'over') {
     info.textContent = '🏆 ' + s.winner + ' venceu!';
-    if (d.host === meuId) {
-      const b = el('button', '', 'Jogar novamente');
-      b.onclick = () => socket.emit('reiniciar');
-      painel.appendChild(b);
-    } else {
-      painel.appendChild(el('div', '', 'Aguardando o anfitrião reiniciar...'));
-    }
+    const ver = el('button', '', '📊 Ver resultado');
+    ver.onclick = () => {
+      vitoriaFechada = false;
+      renderJogo(ultimo);
+    };
+    painel.appendChild(ver);
+    if (vitoriaFechada) botoesFimDeJogo(d, painel, false);
   } else if (s.phase === 'lose') {
     if (s.lose === meuId) {
       info.textContent = 'Você perdeu uma influência. Escolha qual carta revelar:';
@@ -602,6 +774,24 @@ function renderJogo(d) {
   });
   log.scrollTop = log.scrollHeight;
 
+  // ----- tela de vitória -----
+  if (s.phase === 'over') {
+    if (!vitoriaFechada && s.resumo) {
+      renderVitoria(d, s);
+      $('vitoria').classList.remove('hidden');
+      if (!confeteFeito) {
+        confeteFeito = true;
+        lancarConfete();
+      }
+    } else {
+      $('vitoria').classList.add('hidden');
+    }
+  } else {
+    vitoriaFechada = false;
+    confeteFeito = false;
+    $('vitoria').classList.add('hidden');
+  }
+
   // ----- sons e animações -----
   if (s.phase === 'over' && faseAnterior && faseAnterior !== 'over') {
     som('vitoria');
@@ -624,11 +814,23 @@ function renderJogo(d) {
   agiaAntes = agir;
 }
 
-// ================= escolhas de alvo e do Golpe de Estado =================
+// ================= escolhas de alvo e confirmação =================
 function botaoCancelar(painel) {
   const c = el('button', 'neutro', 'Cancelar');
   c.onclick = () => renderJogo(ultimo);
   painel.appendChild(c);
+}
+
+// Tela de confirmação para ações caras
+function confirmar(painel, texto, aoConfirmar) {
+  painel.innerHTML = '';
+  painel.appendChild(el('div', 'info', texto));
+  const ok = el('button', 'perigo', '✅ Confirmar');
+  ok.onclick = aoConfirmar;
+  const nao = el('button', 'neutro', '↩️ Desfazer');
+  nao.onclick = () => renderJogo(ultimo);
+  painel.appendChild(ok);
+  painel.appendChild(nao);
 }
 
 function escolherAlvo(tipo, s, painel) {
@@ -640,6 +842,12 @@ function escolherAlvo(tipo, s, painel) {
       const b = el('button', '', p.name);
       b.onclick = () => {
         if (tipo === 'golpe') escolherPalpite(p, painel);
+        else if (tipo === 'assassinar')
+          confirmar(
+            painel,
+            'Assassinar ' + p.name + '? Custa 3 moedas, que são gastas mesmo se a ação for contestada ou bloqueada.',
+            () => socket.emit('acao', { type: tipo, target: p.id })
+          );
         else socket.emit('acao', { type: tipo, target: p.id });
       };
       painel.appendChild(b);
@@ -649,12 +857,15 @@ function escolherAlvo(tipo, s, painel) {
 
 function escolherPalpite(alvo, painel) {
   painel.innerHTML = '';
-  painel.appendChild(
-    el('div', 'info', 'Que personagem você acha que ' + alvo.name + ' tem? Os 7 moedas são gastos de qualquer jeito.')
-  );
+  painel.appendChild(el('div', 'info', 'Que personagem você acha que ' + alvo.name + ' tem?'));
   Object.keys(NOMES).forEach((ch) => {
     const b = el('button', '', NOMES[ch]);
-    b.onclick = () => socket.emit('acao', { type: 'golpe', target: alvo.id, guess: ch });
+    b.onclick = () =>
+      confirmar(
+        painel,
+        'Golpe de Estado em ' + alvo.name + ', apostando que ele tem ' + NOMES[ch] + '? Custa 7 moedas, gastas mesmo se você errar.',
+        () => socket.emit('acao', { type: 'golpe', target: alvo.id, guess: ch })
+      );
     painel.appendChild(b);
   });
   botaoCancelar(painel);

@@ -12,14 +12,16 @@ const io = new Server(server);
 app.get('/health', (req, res) => res.send('ok'));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// sala: { code, host, players:[], espectadores:[], game, chat:[] }
-// jogador: { id (público), token (secreto), name, sid (socket atual), online, timer }
+// sala: { code, host, players:[], espectadores:[], game, chat:[], placar:{}, partidas }
+// jogador: { id (público), token (secreto), name, avatar, sid (socket atual), online, timer }
 const salas = {};
 const porToken = {}; // token -> { code }
 
 const GRACE_LOBBY = 30 * 1000; // tempo para reconectar no lobby
 const GRACE_JOGO = 120 * 1000; // tempo para reconectar durante a partida
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
+const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
+const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
 
 function novoId() {
   return crypto.randomBytes(6).toString('hex');
@@ -39,6 +41,13 @@ function limparNome(nome) {
   return n || 'Jogador';
 }
 
+function limparAvatar(a) {
+  return {
+    emoji: a && AVATARES.includes(a.emoji) ? a.emoji : AVATARES[0],
+    cor: a && CORES.includes(a.cor) ? a.cor : CORES[0],
+  };
+}
+
 function tokenValido(t) {
   return typeof t === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(t);
 }
@@ -54,6 +63,34 @@ function contexto(token) {
   return p ? { sala, p } : {};
 }
 
+// ---------- placar da sessão ----------
+function garantirPlacar(sala) {
+  sala.players.forEach((p) => {
+    if (!sala.placar[p.id]) sala.placar[p.id] = { nome: p.name, avatar: p.avatar, vitorias: 0 };
+    else {
+      sala.placar[p.id].nome = p.name;
+      sala.placar[p.id].avatar = p.avatar;
+    }
+  });
+}
+
+function registrarFim(sala) {
+  const g = sala.game;
+  if (!g || g.phase !== 'over' || g.registrado) return;
+  g.registrado = true;
+  sala.partidas++;
+  if (g.winnerId) {
+    if (!sala.placar[g.winnerId]) sala.placar[g.winnerId] = { nome: g.winner, avatar: null, vitorias: 0 };
+    sala.placar[g.winnerId].vitorias++;
+  }
+}
+
+function placarLista(sala) {
+  return Object.entries(sala.placar)
+    .map(([id, v]) => ({ id, nome: v.nome, avatar: v.avatar, vitorias: v.vitorias }))
+    .sort((a, b) => b.vitorias - a.vitorias);
+}
+
 // ---------- envio do estado ----------
 function enviar(sala, p) {
   if (!p.online || !p.sid) return;
@@ -63,23 +100,28 @@ function enviar(sala, p) {
     meuId: p.id,
     chat: sala.chat,
     espectadores: sala.espectadores.length,
+    partidas: sala.partidas,
+    placar: placarLista(sala),
   };
   if (sala.game) {
     const jogo = sala.game.view(p.id);
     jogo.players.forEach((j) => {
       const x = sala.players.find((q) => q.id === j.id);
       j.online = x ? x.online : false;
+      j.avatar = x ? x.avatar : null;
     });
     io.to(p.sid).emit('state', { ...base, souEspectador: !sala.players.includes(p), jogo });
   } else {
     io.to(p.sid).emit('lobby', {
       ...base,
-      players: sala.players.map((q) => ({ id: q.id, name: q.name, online: q.online })),
+      players: sala.players.map((q) => ({ id: q.id, name: q.name, online: q.online, avatar: q.avatar })),
     });
   }
 }
 
 function transmitir(sala) {
+  garantirPlacar(sala);
+  registrarFim(sala);
   [...sala.players, ...sala.espectadores].forEach((p) => enviar(sala, p));
 }
 
@@ -147,11 +189,20 @@ io.on('connection', (socket) => {
     socket.emit('sem_sala');
   }
 
-  socket.on('criar_sala', (nome) => {
+  socket.on('criar_sala', (dados) => {
+    const d = dados && typeof dados === 'object' ? dados : { nome: dados };
     sairDaSala(token);
     const code = gerarCodigo();
-    const p = { id: novoId(), token, name: limparNome(nome), sid: socket.id, online: true, timer: null };
-    const sala = { code, host: p.id, players: [p], espectadores: [], game: null, chat: [] };
+    const p = {
+      id: novoId(),
+      token,
+      name: limparNome(d.nome),
+      avatar: limparAvatar(d.avatar),
+      sid: socket.id,
+      online: true,
+      timer: null,
+    };
+    const sala = { code, host: p.id, players: [p], espectadores: [], game: null, chat: [], placar: {}, partidas: 0 };
     salas[code] = sala;
     porToken[token] = { code };
     socket.join(code);
@@ -159,7 +210,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('entrar_sala', (dados) => {
-    const { code, nome } = dados || {};
+    const { code, nome, avatar } = dados || {};
     const codigo = String(code || '').toUpperCase().trim();
     const sala = salas[codigo];
     if (!sala) return socket.emit('erro', 'Sala não encontrada.');
@@ -171,7 +222,15 @@ io.on('connection', (socket) => {
     if (sala.espectadores.length >= 20) return socket.emit('erro', 'A sala está cheia de espectadores.');
 
     sairDaSala(token);
-    const p = { id: novoId(), token, name: limparNome(nome), sid: socket.id, online: true, timer: null };
+    const p = {
+      id: novoId(),
+      token,
+      name: limparNome(nome),
+      avatar: limparAvatar(avatar),
+      sid: socket.id,
+      online: true,
+      timer: null,
+    };
     if (sala.game) {
       sala.espectadores.push(p);
       socket.emit('aviso', 'A partida já começou: você entrou como espectador.');
@@ -197,6 +256,7 @@ io.on('connection', (socket) => {
     transmitir(sala);
   });
 
+  // Voltar ao lobby depois do fim da partida
   socket.on('reiniciar', () => {
     const { sala, p } = contexto(token);
     if (!sala || !p || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
@@ -204,6 +264,19 @@ io.on('connection', (socket) => {
     while (sala.espectadores.length && sala.players.length < 10) {
       sala.players.push(sala.espectadores.shift());
     }
+    transmitir(sala);
+  });
+
+  // Revanche: nova partida na hora, com os mesmos jogadores
+  socket.on('revanche', () => {
+    const { sala, p } = contexto(token);
+    if (!sala || !p || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
+    sala.players.filter((x) => !x.online).forEach((x) => sairDaSala(x.token));
+    while (sala.espectadores.length && sala.players.length < 10) {
+      sala.players.push(sala.espectadores.shift());
+    }
+    if (sala.players.length < 2) return socket.emit('erro', 'São necessários pelo menos 2 jogadores online para a revanche.');
+    sala.game = new Game(sala.players);
     transmitir(sala);
   });
 

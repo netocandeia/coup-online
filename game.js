@@ -70,6 +70,10 @@ class Game {
     this.winner = null;
     this.logs = [];
     this.logSeq = 0;
+    this.winnerId = null;
+    this.ordem = []; // jogadores na ordem em que foram eliminados
+    this.stats = {};
+    this.players.forEach((p) => (this.stats[p.id] = { contestacoes: 0, acertos: 0 }));
     this.log(`A partida começou! ${this.cur().name} joga primeiro.`);
   }
 
@@ -226,6 +230,7 @@ class Game {
     if (!this.responders().some((r) => r.id === id)) return 'Você não pode contestar.';
 
     const ch = this.byId(id);
+    this.stats[id].contestacoes++;
     if (pd.stage === 'challenge') {
       const actor = this.byId(pd.actor);
       this.log(`${ch.name} contesta ${actor.name}!`);
@@ -233,6 +238,7 @@ class Game {
         this.log(`${actor.name} revelou ${NOMES[pd.char]}! ${ch.name} perde uma influência.`);
         this.startLose(id, { type: 'afterChallenge' });
       } else {
+        this.stats[id].acertos++;
         this.log(`${actor.name} estava blefando e perde uma influência!`);
         this.startLose(pd.actor, { type: 'endTurn' });
       }
@@ -243,6 +249,7 @@ class Game {
         this.log(`${blocker.name} revelou ${NOMES[pd.blockChar]}! ${ch.name} perde uma influência. O bloqueio vale.`);
         this.startLose(id, { type: 'endTurn' });
       } else {
+        this.stats[id].acertos++;
         this.log(`${blocker.name} estava blefando no bloqueio e perde uma influência!`);
         this.startLose(pd.blocker, { type: 'resolveAction' });
       }
@@ -432,6 +439,7 @@ class Game {
     if (this.hidden(p) === 0) {
       p.alive = false;
       p.coins = 0;
+      this.ordem.push({ id: p.id, name: p.name });
       this.log(`${p.name} foi exilado!`);
     }
   }
@@ -448,6 +456,7 @@ class Game {
     if (vivos.length === 1) {
       this.phase = 'over';
       this.winner = vivos[0].name;
+      this.winnerId = vivos[0].id;
       this.pending = null;
       this.log(`🏆 ${this.winner} venceu a partida!`);
       return true;
@@ -472,6 +481,7 @@ class Game {
     p.cards.forEach((c) => (c.revealed = true));
     p.alive = false;
     p.coins = 0;
+    this.ordem.push({ id: p.id, name: p.name, saiu: true });
     this.log(`${p.name} saiu da partida.`);
     if (this.checkWin()) return;
 
@@ -521,6 +531,18 @@ class Game {
       }
     }
 
+    let resumo = null;
+    if (this.phase === 'over') {
+      const venc = this.players.find((p) => p.alive);
+      const ranking = [];
+      if (venc) ranking.push({ id: venc.id, name: venc.name });
+      [...this.ordem].reverse().forEach((o) => ranking.push(o));
+      resumo = {
+        ranking,
+        stats: this.players.map((p) => ({ id: p.id, name: p.name, ...this.stats[p.id] })),
+      };
+    }
+
     return {
       phase: this.phase,
       turn: this.cur().id,
@@ -548,6 +570,7 @@ class Game {
       myReact,
       inspect,
       inspectChar,
+      resumo,
     };
   }
 }

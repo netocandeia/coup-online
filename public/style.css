@@ -271,3 +271,97 @@ button.mini { padding: 6px 10px; font-size: 14px; margin: 2px; }
   #chat-msgs { height: 100px; }
   #chat-box .reacao-btn { font-size: 24px; padding: 6px 10px; }
 }
+
+/* =============== Avatares =============== */
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 26px; height: 26px; border-radius: 50%; font-size: 15px; line-height: 1;
+  border: 2px solid #ffffff66; box-shadow: 0 1px 4px #000a;
+}
+.avatar.grande { width: 72px; height: 72px; font-size: 38px; border-width: 3px; }
+
+#avatar-picker { margin: 14px auto; max-width: 340px; }
+.av-titulo { font-size: 14px; opacity: .8; margin-bottom: 6px; }
+#av-preview { margin-bottom: 8px; }
+#av-emojis, #av-cores { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0; }
+#tela-inicio #av-emojis button {
+  display: inline-block; margin: 0; padding: 4px 8px; font-size: 22px;
+  background: #1c0910; border-color: #6b4b3a;
+}
+#tela-inicio #av-emojis button.sel { border-color: var(--dourado-claro); box-shadow: 0 0 8px #f1d77aaa; }
+#tela-inicio #av-cores button {
+  display: inline-block; margin: 0; width: 28px; height: 28px; padding: 0;
+  border-radius: 50%; border: 2px solid #ffffff55;
+}
+#tela-inicio #av-cores button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--dourado); }
+
+.jogador .nome { display: flex; align-items: center; justify-content: center; gap: 6px; overflow: visible; max-width: none; }
+.jogador .nome-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 105px; }
+#lobby-lista li { display: flex; align-items: center; justify-content: center; gap: 8px; }
+
+/* =============== Placar da sessão =============== */
+.placar { margin: 14px auto; max-width: 320px; }
+.placar-titulo { font-family: 'Cinzel', Georgia, serif; color: var(--dourado); margin-bottom: 6px; }
+.placar-linha {
+  display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin: 3px 0;
+  background: #12060a; border: 1px solid #d4af3733; border-radius: 8px; text-align: left;
+}
+.placar-nome { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.placar-vit { color: var(--dourado-claro); font-weight: 700; }
+
+/* =============== Tela de vitória e confete =============== */
+#vitoria {
+  position: fixed; inset: 0; z-index: 150; padding: 16px; overflow-y: auto;
+  background: rgba(10, 3, 6, .88);
+  display: flex; align-items: flex-start; justify-content: center;
+}
+#vitoria-card {
+  width: 100%; max-width: 560px; margin: auto; padding: 20px; text-align: center;
+  background: var(--painel); border: 2px solid var(--dourado); border-radius: 16px;
+  box-shadow: 0 0 40px #d4af3755;
+}
+.vit-coroa { font-size: 56px; animation: pulsa-coroa 1.4s ease-in-out infinite; }
+@keyframes pulsa-coroa { 50% { transform: scale(1.15); } }
+.vit-titulo { font-family: 'Cinzel', Georgia, serif; letter-spacing: .2em; text-transform: uppercase; opacity: .8; }
+.vit-nome {
+  font-family: 'Cinzel', Georgia, serif; font-size: 2.2rem; color: var(--dourado-claro);
+  text-shadow: 0 2px 12px #d4af37aa; margin: 6px 0 14px; word-break: break-word;
+}
+.vit-sub { font-family: 'Cinzel', Georgia, serif; color: var(--dourado); margin: 16px 0 6px; }
+.vit-rank { list-style: none; padding: 0; margin: 0; text-align: left; }
+.vit-rank li {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px; margin: 3px 0;
+  background: #12060a; border-radius: 8px;
+}
+.vit-pos { width: 34px; font-weight: 700; color: var(--dourado-claro); }
+.vit-obs { opacity: .6; font-size: 12px; }
+.vit-tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
+.vit-tabela th { color: var(--dourado); font-weight: 700; border-bottom: 1px solid #d4af3744; padding: 4px; }
+.vit-tabela td { padding: 4px; border-bottom: 1px solid #ffffff12; }
+.vit-tabela td:first-child, .vit-tabela th:first-child { text-align: left; }
+#vitoria-botoes { margin-top: 18px; }
+
+#confete { position: fixed; inset: 0; z-index: 160; pointer-events: none; overflow: hidden; }
+.confete-peca {
+  position: fixed; top: -20px; width: 10px; height: 16px; border-radius: 2px;
+  animation: cai linear forwards;
+}
+@keyframes cai { to { transform: translateY(115vh) rotate(720deg); } }
+
+/* =============== Cartas "em pé" na mesa =============== */
+#mesa .cartas { perspective: 500px; gap: 8px; }
+#mesa .carta {
+  transform-origin: 50% 100%;
+  transform: rotateX(16deg) rotateZ(-3deg);
+  box-shadow: 0 8px 10px -2px #000c, 0 2px 0 #00000055;
+}
+#mesa .carta:nth-child(2) { transform: rotateX(16deg) rotateZ(3deg); }
+#mesa .carta:hover { transform: rotateX(0deg) rotateZ(0deg) translateY(-5px); }
+
+/* =============== Celular (acréscimos) =============== */
+@media (max-width: 700px) {
+  #vitoria-card { padding: 14px; }
+  .vit-nome { font-size: 1.7rem; }
+  #vitoria-botoes button { display: block; width: 100%; margin: 6px 0; padding: 14px 10px; font-size: 16px; }
+  #tela-inicio #av-emojis button { font-size: 24px; padding: 6px 10px; }
+}

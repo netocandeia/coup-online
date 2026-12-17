@@ -16,6 +16,14 @@
   <div id="tela-inicio" class="tela">
     <h1>👑 Coup</h1>
     <input id="nome" placeholder="Seu nome" maxlength="16" />
+
+    <div id="avatar-picker">
+      <div class="av-titulo">Escolha seu avatar</div>
+      <div id="av-preview"></div>
+      <div id="av-emojis"></div>
+      <div id="av-cores"></div>
+    </div>
+
     <button id="btn-criar">Criar sala</button>
     <hr />
     <input id="codigo" placeholder="Código da sala" maxlength="4" />
@@ -26,6 +34,7 @@
     <h2>Sala <span id="lobby-codigo"></span></h2>
     <p>Envie este código para seus amigos.</p>
     <ul id="lobby-lista"></ul>
+    <div id="lobby-placar" class="placar"></div>
     <button id="btn-iniciar">Iniciar partida</button>
     <p id="lobby-aviso"></p>
     <div id="lobby-chat-slot"></div>
@@ -49,6 +58,15 @@
       </div>
     </div>
   </div>
+
+  <!-- Tela de vitória (aparece por cima de tudo no fim da partida) -->
+  <div id="vitoria" class="hidden">
+    <div id="vitoria-card">
+      <div id="vitoria-conteudo"></div>
+      <div id="vitoria-botoes"></div>
+    </div>
+  </div>
+  <div id="confete"></div>
 
   <!-- O chat é movido pelo client.js para o lobby ou para a tela do jogo -->
   <div id="chat-box" class="hidden">
