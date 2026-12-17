@@ -1,72 +1,161 @@
+:root {
+  --painel: #2a0e17;
+  --vinho: #7a1f35;
+  --dourado: #d4af37;
+  --dourado-claro: #f1d77a;
+  --texto: #f4eadb;
+  --ref-w: min(340px, calc((50vh - 40px) * 5 / 7));
+}
+
 * { box-sizing: border-box; }
 body {
-  margin: 0; font-family: system-ui, sans-serif;
-  background: #14161c; color: #eee;
+  margin: 0; min-height: 100vh; color: var(--texto);
+  font-family: 'Lato', system-ui, sans-serif;
+  background: radial-gradient(circle at 50% 0%, #3a1422 0%, #1c0910 45%, #0e0408 100%) fixed;
 }
 .hidden { display: none !important; }
 .tela { max-width: 900px; margin: 0 auto; padding: 20px; }
-h1, h2 { text-align: center; }
+
+h1, h2 {
+  font-family: 'Cinzel', Georgia, serif; text-align: center;
+  color: var(--dourado); letter-spacing: .06em; text-shadow: 0 2px 8px #000a;
+}
+h1 { font-size: 2.8rem; margin-top: 40px; }
+
+/* ---------- campos e botões ---------- */
 input {
   display: block; width: 100%; max-width: 320px; margin: 8px auto;
-  padding: 10px; border-radius: 8px; border: 1px solid #444;
-  background: #222633; color: #eee; font-size: 16px;
+  padding: 10px; border-radius: 8px; border: 1px solid #6b4b3a;
+  background: #1c0910; color: var(--texto); font-size: 16px;
+  font-family: inherit;
 }
+input:focus { outline: none; border-color: var(--dourado); box-shadow: 0 0 8px #d4af3766; }
+
 button {
-  padding: 10px 14px; margin: 4px; border: 0; border-radius: 8px;
-  background: #4c6ef5; color: #fff; font-size: 15px; cursor: pointer;
+  padding: 10px 14px; margin: 4px; border-radius: 8px; font-size: 15px;
+  font-family: inherit; font-weight: 700; cursor: pointer;
+  color: var(--dourado-claro); border: 1px solid var(--dourado);
+  background: linear-gradient(#a3304c, #7a1f35);
+  transition: filter .15s, transform .15s;
 }
-button:disabled { background: #444; color: #888; cursor: not-allowed; }
-button.perigo { background: #c92a2a; }
-button.neutro { background: #555; }
+button:hover:not(:disabled) { filter: brightness(1.2); transform: translateY(-1px); }
+button:disabled { background: #2b2023; color: #7c6c66; border-color: #4a3a3a; cursor: not-allowed; }
+button.perigo { background: linear-gradient(#c92a2a, #8f1d1d); }
+button.neutro { background: linear-gradient(#5a4a4f, #3d3034); border-color: #8a7a6a; color: var(--texto); }
+
+hr { border: 0; border-top: 1px solid #d4af3744; margin: 22px auto; max-width: 320px; }
+
+/* ---------- início e lobby ---------- */
 #tela-inicio, #tela-lobby { text-align: center; }
 #tela-inicio button, #tela-lobby button { display: block; margin: 8px auto; }
 #lobby-lista { list-style: none; padding: 0; }
-#lobby-lista li { padding: 6px; background: #222633; margin: 4px auto; max-width: 260px; border-radius: 6px; }
-
-#mesa { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-.jogador {
-  background: #222633; border: 2px solid transparent; border-radius: 10px;
-  padding: 10px; min-width: 150px; text-align: center;
+#lobby-lista li {
+  padding: 8px; margin: 4px auto; max-width: 260px; border-radius: 8px;
+  background: var(--painel); border: 1px solid #d4af3755;
 }
-.jogador.vez { border-color: #fcc419; }
-.jogador.morto { opacity: .4; }
+
+/* ---------- mesa em círculo ---------- */
+#mesa { position: relative; height: 640px; margin-bottom: 10px; }
+
+.tapete {
+  position: absolute; left: 12%; right: 12%; top: 14%; bottom: 14%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #5a1a2b 0%, #3a0f1c 60%, #240810 100%);
+  border: 6px solid #3b2412;
+  box-shadow: inset 0 0 60px #000a, 0 0 0 3px var(--dourado), 0 10px 30px #000a;
+}
+.centro {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  text-align: center; pointer-events: none;
+  font-family: 'Cinzel', Georgia, serif; color: var(--dourado);
+}
+.centro-titulo { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; opacity: .8; }
+.centro-num { font-size: 40px; font-weight: 700; }
+
+.jogador {
+  position: absolute; transform: translate(-50%, -50%);
+  min-width: 150px; padding: 10px 10px 8px; text-align: center;
+  background: rgba(42, 14, 23, .94); border: 2px solid #6b4b3a; border-radius: 12px;
+  transition: box-shadow .3s, border-color .3s;
+}
+.jogador.eu { border-color: #a58a5a; }
+.jogador.vez {
+  border-color: var(--dourado-claro); z-index: 3;
+  animation: pulsa 1.6s ease-in-out infinite;
+}
+.jogador.morto { opacity: .4; filter: grayscale(.6); }
+.jogador .nome {
+  font-weight: 700; font-size: 14px; max-width: 150px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.jogador .moedas { color: var(--dourado-claro); font-size: 14px; margin: 2px 0 4px; }
+.selo-vez {
+  position: absolute; top: -12px; left: 50%; transform: translateX(-50%);
+  background: var(--dourado); color: #2a0e17; padding: 2px 12px; border-radius: 10px;
+  font-family: 'Cinzel', Georgia, serif; font-weight: 700; font-size: 11px; letter-spacing: .12em;
+}
+@keyframes pulsa {
+  0%, 100% { box-shadow: 0 0 8px 1px #d4af3788; }
+  50%      { box-shadow: 0 0 24px 7px #f1d77acc; }
+}
+
+/* ---------- cartas ---------- */
 .cartas { display: flex; gap: 6px; justify-content: center; margin-top: 6px; }
 .carta {
-  position: relative; width: 90px; height: 126px; border-radius: 8px;
-  overflow: hidden; display: flex; align-items: center; justify-content: center;
-  text-align: center; font-size: 12px; font-weight: bold; padding: 0;
-  border: 2px solid #fff3; background: #3b3f55;
+  position: relative; width: 90px; height: 126px; border-radius: 8px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 12px; font-weight: 700; padding: 0;
+  border: 2px solid #b08d2e; background: #3b3f55;
+  transition: transform .15s;
 }
+#mesa .carta { width: 64px; height: 90px; font-size: 10px; }
 .carta img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .carta .nome-carta {
   position: absolute; bottom: 0; left: 0; right: 0;
   background: #000a; font-size: 11px; padding: 2px 0;
 }
-.carta.revelada { opacity: .55; filter: grayscale(1); }
-.carta.minha { outline: 2px dashed #fff8; }
-.carta.clicavel { cursor: pointer; outline: 3px solid #fcc419; }
+.carta.minha { outline: 2px dashed #f1d77a99; outline-offset: 2px; }
+.carta.clicavel { cursor: pointer; outline: 3px solid var(--dourado-claro); outline-offset: 2px; }
+.carta.clicavel:hover { transform: translateY(-5px); }
 
-#acoes { margin: 18px 0; padding: 14px; background: #1d2030; border-radius: 10px; text-align: center; }
-#acoes .info { margin-bottom: 10px; font-size: 17px; }
+.carta.revelada { opacity: .55; filter: grayscale(1); }
+.carta.revelada::after {
+  content: '✖'; position: absolute; inset: 0; display: flex;
+  align-items: center; justify-content: center; font-size: 2.4em; color: #e03131cc;
+}
+/* animação de virar quando a carta é revelada */
+.carta.revelada.virando {
+  opacity: 1; filter: none;
+  animation: revelar 1s ease-out, escurecer .6s 1s forwards;
+}
+@keyframes revelar {
+  0%   { transform: rotateY(90deg) scale(1.25); box-shadow: 0 0 0 0 #e03131; }
+  60%  { transform: rotateY(0deg) scale(1.15); box-shadow: 0 0 24px 8px #e03131aa; }
+  100% { transform: rotateY(0deg) scale(1); box-shadow: 0 0 0 0 #e0313100; }
+}
+@keyframes escurecer { to { opacity: .55; filter: grayscale(1); } }
+
+/* ---------- painel de ações e histórico ---------- */
+#acoes {
+  margin: 18px 0; padding: 14px; text-align: center; border-radius: 12px;
+  background: var(--painel); border: 2px solid #d4af3744;
+}
+#acoes.sua-vez { border-color: var(--dourado-claro); animation: pulsa 1.6s ease-in-out infinite; }
+#acoes .info { margin-bottom: 10px; font-size: 17px; font-family: 'Cinzel', Georgia, serif; }
 #log {
-  background: #0e1015; border-radius: 10px; padding: 10px;
-  height: 200px; overflow-y: auto; font-size: 14px;
+  background: #12060a; border: 1px solid #d4af3733; border-radius: 10px;
+  padding: 10px; height: 200px; overflow-y: auto; font-size: 14px;
 }
 #log div { padding: 2px 0; border-bottom: 1px solid #ffffff10; }
+
 #erro {
   position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
   background: #c92a2a; padding: 10px 18px; border-radius: 8px;
   display: none; z-index: 10;
 }
 
-
-/* Carta de consulta: lado direito, do meio da tela para baixo */
-:root { --ref-w: min(340px, calc((50vh - 40px) * 5 / 7)); }
-
-#tela-jogo {
-  max-width: 1400px;
-  padding-right: calc(var(--ref-w) + 40px);
-}
+/* ---------- carta de consulta: lado direito, do meio da tela para baixo ---------- */
+#tela-jogo { max-width: 1400px; padding-right: calc(var(--ref-w) + 40px); }
 
 #ref-carta {
   position: fixed; right: 16px; bottom: 16px;
@@ -81,12 +170,19 @@ button.neutro { background: #555; }
 #ref-carta .ref-face {
   position: absolute; inset: 0; border-radius: 12px; overflow: hidden;
   backface-visibility: hidden; -webkit-backface-visibility: hidden;
-  border: 2px solid #fff4; background: #2b2f45; box-shadow: 0 4px 14px #000a;
+  border: 2px solid var(--dourado); background: #2b2f45; box-shadow: 0 4px 14px #000a;
 }
 #ref-carta .ref-face img { width: 100%; height: 100%; object-fit: cover; display: block; }
 #ref-carta .ref-verso { transform: rotateY(180deg); }
 
-/* Celular / tela estreita: carta menor, área do jogo sobe para não ficar por baixo */
+/* ---------- telas menores ---------- */
+/* Abaixo de 1100px o círculo fica apertado: os jogadores viram uma grade */
+@media (max-width: 1100px) {
+  #mesa { height: auto; display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; padding-top: 12px; }
+  .tapete, .centro { display: none; }
+  .jogador { position: relative; left: auto !important; top: auto !important; transform: none; }
+}
+/* Celular: carta de consulta menor, área do jogo sobe para não ficar por baixo */
 @media (max-width: 700px) {
   :root { --ref-w: 130px; }
   #tela-jogo {

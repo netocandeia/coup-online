@@ -32,6 +32,7 @@ const COM_ALVO = ['golpe', 'assassinar', 'extorquir', 'examinar'];
 
 const $ = (id) => document.getElementById(id);
 let ultimo = null; // último estado recebido (usado pelo botão Cancelar)
+let cartasAnteriores = {}; // guarda quais cartas já estavam reveladas (para a animação de virar)
 
 function el(tag, cls, txt) {
   const e = document.createElement(tag);
@@ -63,6 +64,7 @@ $('btn-iniciar').onclick = () => socket.emit('iniciar');
 socket.on('erro', toast);
 
 socket.on('lobby', (d) => {
+  cartasAnteriores = {};
   mostrar('tela-lobby');
   $('lobby-codigo').textContent = d.code;
   const ul = $('lobby-lista');
@@ -76,8 +78,11 @@ socket.on('lobby', (d) => {
 // ---------- jogo ----------
 socket.on('state', (d) => renderJogo(d));
 
-function cartaEl(c, minha) {
-  const e = el('div', 'carta' + (c.revealed ? ' revelada' : '') + (minha && c.char ? ' minha' : ''));
+function cartaEl(c, minha, animar) {
+  const e = el(
+    'div',
+    'carta' + (c.revealed ? ' revelada' : '') + (minha && c.char ? ' minha' : '') + (animar ? ' virando' : '')
+  );
 
   const img = el('img');
   img.src = c.char ? `img/${c.char}.png` : 'img/verso.png';
@@ -115,22 +120,51 @@ function renderJogo(d) {
   mostrar('tela-jogo');
   const eu = s.players.find((p) => p.id === socket.id);
 
-  // mesa
+    // mesa em círculo
   const mesa = $('mesa');
   mesa.innerHTML = '';
-  s.players.forEach((p) => {
-    const box = el('div', 'jogador' + (p.id === s.turn && s.phase !== 'over' ? ' vez' : '') + (p.alive ? '' : ' morto'));
-    box.appendChild(el('div', '', p.name + (p.id === socket.id ? ' (você)' : '')));
-    box.appendChild(el('div', '', '🪙 ' + p.coins));
+  mesa.appendChild(el('div', 'tapete'));
+  const centro = el('div', 'centro');
+  centro.appendChild(el('div', 'centro-titulo', 'Baralho'));
+  centro.appendChild(el('div', 'centro-num', String(s.deckCount)));
+  mesa.appendChild(centro);
+
+  const n = s.players.length;
+  const meuIdx = Math.max(0, s.players.findIndex((p) => p.id === socket.id));
+  const cartasAgora = {};
+  s.players.forEach((p, k) => {
+    const rel = (k - meuIdx + n) % n; // você sempre fica embaixo
+    const ang = Math.PI / 2 + (rel * 2 * Math.PI) / n;
+    const x = 50 + 40 * Math.cos(ang);
+    const y = 50 + 34 * Math.sin(ang);
+    const ehVez = p.id === s.turn && s.phase !== 'over' && p.alive;
+
+    const box = el(
+      'div',
+      'jogador' + (ehVez ? ' vez' : '') + (p.alive ? '' : ' morto') + (p.id === socket.id ? ' eu' : '')
+    );
+    box.style.left = x + '%';
+    box.style.top = y + '%';
+    if (ehVez) box.appendChild(el('div', 'selo-vez', 'VEZ'));
+    box.appendChild(el('div', 'nome', p.name + (p.id === socket.id ? ' (você)' : '')));
+    box.appendChild(el('div', 'moedas', '🪙 ' + p.coins));
+
     const cartas = el('div', 'cartas');
-    p.cards.forEach((c) => cartas.appendChild(cartaEl(c, p.id === socket.id)));
+    p.cards.forEach((c, i) => {
+      const chave = p.id + ':' + i;
+      cartasAgora[chave] = c.revealed;
+      const virou = cartasAnteriores[chave] === false && c.revealed; // acabou de ser revelada
+      cartas.appendChild(cartaEl(c, p.id === socket.id, virou));
+    });
     box.appendChild(cartas);
     mesa.appendChild(box);
   });
+  cartasAnteriores = cartasAgora;
 
-  // painel de ações
+    // painel de ações
   const painel = $('acoes');
   painel.innerHTML = '';
+  painel.classList.toggle('sua-vez', s.phase === 'turn' && s.turn === socket.id && eu.alive);
   const info = el('div', 'info');
   painel.appendChild(info);
 
