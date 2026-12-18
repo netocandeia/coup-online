@@ -62,6 +62,7 @@ const COM_ALVO = ['golpe', 'assassinar', 'extorquir', 'examinar'];
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
 const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
 const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
+const REDUZIR_MOVIMENTO = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 const $ = (id) => document.getElementById(id);
 
@@ -119,7 +120,6 @@ montarSeletorAvatar();
 // ================= estado local =================
 let ultimo = null; // último estado recebido (usado pelo botão Cancelar)
 let salaAtual = null;
-let cartasAnteriores = {};
 let moedasAnteriores = {};
 let logSeqAnterior = null;
 let faseAnterior = null;
@@ -131,9 +131,11 @@ let eventoVisto = null; // último evento (carta revelada etc.) já mostrado
 const filaDestaque = [];
 let mostrandoDestaque = false;
 let anuncioChave = '';
+let jogadoresEl = {}; // id do jogador -> elemento da mesa
+let mesaChave = ''; // identifica quem está na mesa (para saber se precisa remontar)
+let turnoAnterior = null;
 
 function resetarEstado() {
-  cartasAnteriores = {};
   moedasAnteriores = {};
   logSeqAnterior = null;
   faseAnterior = null;
@@ -142,6 +144,8 @@ function resetarEstado() {
   confeteFeito = false;
   eventoVisto = null;
   filaDestaque.length = 0;
+  turnoAnterior = null;
+  mesaChave = '';
   $('vitoria').classList.add('hidden');
   piscar(false);
 }
@@ -432,6 +436,200 @@ function classificarLog(t) {
   return ['info', '•'];
 }
 
+// ================= cartas =================
+// A carta é criada uma vez e depois só é atualizada (sem piscar).
+function criarCartaMesa() {
+  const e = el('div', 'carta');
+  const img = el('img');
+  img.draggable = false;
+  img.onerror = () => e.classList.add('sem-img'); // sem imagem: mostra o nome do personagem
+  img.onload = () => e.classList.remove('sem-img');
+  e.appendChild(img);
+  e.appendChild(el('span', 'carta-texto'));
+  e.appendChild(el('span', 'nome-carta'));
+  return e;
+}
+
+// Retorna true quando a carta acabou de virar para cima.
+function atualizarCarta(e, c, minha) {
+  const chave = (c.char || '?') + '|' + (c.revealed ? 1 : 0) + '|' + (minha ? 1 : 0);
+  if (e.dataset.k === chave) return false;
+  const antes = e.dataset.k ? e.dataset.k.split('|') : null;
+  e.dataset.k = chave;
+
+  const img = e.querySelector('img');
+  const src = c.char ? 'img/' + c.char + '.png' : 'img/verso.png';
+  if (img.getAttribute('src') !== src) {
+    e.classList.remove('sem-img');
+    img.setAttribute('src', src);
+  }
+  img.alt = c.char ? NOMES[c.char] : 'Carta oculta';
+  e.style.background = c.char ? COR[c.char] : '#3b3f55';
+  e.querySelector('.carta-texto').textContent = c.char ? NOMES[c.char] : '?';
+  e.querySelector('.nome-carta').textContent = c.char ? NOMES[c.char] : '';
+  e.classList.toggle('revelada', !!c.revealed);
+  e.classList.toggle('minha', !!(minha && c.char));
+
+  const virou = !!(antes && antes[1] === '0' && c.revealed);
+  if (virou) {
+    e.classList.remove('virando');
+    void e.offsetWidth;
+    e.classList.add('virando');
+    setTimeout(() => e.classList.remove('virando'), 1800);
+  }
+  return virou;
+}
+
+// Carta avulsa (usada no painel de ações)
+function cartaEl(c, minha) {
+  const e = criarCartaMesa();
+  atualizarCarta(e, c, minha);
+  return e;
+}
+
+// ================= mesa: baralho, moedas e jogadores =================
+function criarCentro() {
+  const c = el('div', 'centro');
+  const pilha = el('div', 'pilha-baralho');
+  for (let i = 0; i < 6; i++) {
+    const l = el('div', 'carta-pilha');
+    l.style.setProperty('--i', i);
+    pilha.appendChild(l);
+  }
+  c.appendChild(pilha);
+  c.appendChild(el('div', 'centro-num', '0'));
+  c.appendChild(el('div', 'centro-titulo', 'Baralho'));
+  return c;
+}
+
+function atualizarCentro(qtd) {
+  const c = document.querySelector('#mesa .centro');
+  if (!c) return;
+  const num = c.querySelector('.centro-num');
+  if (num.textContent !== String(qtd)) {
+    num.textContent = String(qtd);
+    num.classList.remove('bump');
+    void num.offsetWidth;
+    num.classList.add('bump');
+  }
+  const camadas = Math.max(1, Math.min(6, Math.ceil(qtd / 2)));
+  c.querySelectorAll('.carta-pilha').forEach((l, i) => {
+    l.style.display = i < camadas ? '' : 'none';
+  });
+}
+
+function criarMoedas() {
+  const m = el('div', 'moedas');
+  m.appendChild(el('div', 'col col-a'));
+  m.appendChild(el('div', 'col col-b'));
+  m.appendChild(el('span', 'pilha-num', '× 0'));
+  return m;
+}
+
+function atualizarMoedas(box, n) {
+  const area = box.querySelector('.moedas');
+  const num = area.querySelector('.pilha-num');
+  const txt = '× ' + n;
+  if (num.textContent !== txt) num.textContent = txt;
+
+  const primeira = area.dataset.pronto !== '1';
+  area.dataset.pronto = '1';
+  const ativas = [...area.querySelectorAll('.moeda:not(.some)')];
+  if (ativas.length < n) {
+    const colA = area.querySelector('.col-a');
+    const colB = area.querySelector('.col-b');
+    for (let i = ativas.length; i < n; i++) {
+      const m = el('div', 'moeda' + (primeira ? '' : ' nova'));
+      (i < 5 ? colA : colB).appendChild(m);
+    }
+  } else if (ativas.length > n) {
+    ativas.slice(n).forEach((m) => {
+      m.classList.add('some');
+      setTimeout(() => m.remove(), 350);
+    });
+  }
+}
+
+// Monta a estrutura da mesa. Só roda quando muda quem está jogando.
+function montarMesa(s, chave) {
+  const mesa = $('mesa');
+  mesa.innerHTML = '';
+  jogadoresEl = {};
+  mesa.appendChild(el('div', 'tapete'));
+  mesa.appendChild(criarCentro());
+
+  const n = s.players.length;
+  const meuIdx = Math.max(0, s.players.findIndex((p) => p.id === meuId));
+  s.players.forEach((p, k) => {
+    const rel = (k - meuIdx + n) % n; // você sempre fica embaixo
+    const ang = Math.PI / 2 + (rel * 2 * Math.PI) / n;
+
+    const box = el('div', 'jogador' + (p.alive ? '' : ' antigo'));
+    box.dataset.id = p.id;
+    box.style.left = 50 + 40 * Math.cos(ang) + '%';
+    box.style.top = 50 + 34 * Math.sin(ang) + '%';
+
+    box.appendChild(el('div', 'selo-vez', 'VEZ'));
+    const linhaNome = el('div', 'nome');
+    linhaNome.appendChild(avatarEl(p.avatar));
+    linhaNome.appendChild(el('span', 'nome-txt'));
+    box.appendChild(linhaNome);
+    box.appendChild(criarMoedas());
+    box.appendChild(el('div', 'resp-slot'));
+    const cartas = el('div', 'cartas');
+    p.cards.forEach(() => cartas.appendChild(criarCartaMesa()));
+    box.appendChild(cartas);
+    box.appendChild(el('div', 'carimbo-exilado', 'EXILADO'));
+
+    mesa.appendChild(box);
+    jogadoresEl[p.id] = box;
+  });
+  mesaChave = chave;
+}
+
+// Atualiza só o que mudou. Retorna true se alguma carta acabou de virar.
+function atualizarMesa(s) {
+  const chave = meuId + '|' + s.players.map((p) => p.id).join(',');
+  if (chave !== mesaChave) montarMesa(s, chave);
+
+  atualizarCentro(s.deckCount);
+  const aguardados = s.timer ? s.timer.ids : [];
+  let algumVirou = false;
+
+  s.players.forEach((p) => {
+    const box = jogadoresEl[p.id];
+    if (!box) return;
+
+    box.classList.toggle('vez', p.id === s.turn && s.phase !== 'over' && p.alive);
+    box.classList.toggle('morto', !p.alive);
+    if (p.alive) box.classList.remove('antigo');
+    box.classList.toggle('eu', p.id === meuId);
+    box.classList.toggle('offline', p.online === false && p.alive);
+
+    const nome = p.name + (p.id === meuId ? ' (você)' : '') + (p.online === false && p.alive ? ' 📴' : '');
+    const nomeEl = box.querySelector('.nome-txt');
+    if (nomeEl.textContent !== nome) nomeEl.textContent = nome;
+
+    atualizarMoedas(box, p.coins);
+
+    // quem já respondeu e de quem o jogo espera
+    let selo = null;
+    if (p.alive && s.phase === 'react' && s.reacao && s.reacao.passed.includes(p.id)) selo = ['ok', '✔ passou'];
+    else if (p.alive && s.phase !== 'turn' && s.phase !== 'over' && aguardados.includes(p.id))
+      selo = ['espera', s.phase === 'react' ? '⏳ pensando' : '⏳ decidindo'];
+    const slot = box.querySelector('.resp-slot');
+    const clsSlot = selo ? 'resp-slot selo-resp ' + selo[0] : 'resp-slot';
+    if (slot.className !== clsSlot) slot.className = clsSlot;
+    const txtSlot = selo ? selo[1] : '';
+    if (slot.textContent !== txtSlot) slot.textContent = txtSlot;
+
+    box.querySelectorAll('.carta').forEach((ce, i) => {
+      if (p.cards[i] && atualizarCarta(ce, p.cards[i], p.id === meuId)) algumVirou = true;
+    });
+  });
+  return algumVirou;
+}
+
 // ================= animações =================
 function centroDe(e) {
   let r = e.getBoundingClientRect();
@@ -439,20 +637,33 @@ function centroDe(e) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-function voar(origem, destino, conteudo, cls) {
-  if (!origem || !destino) return;
+// Voa de um elemento a outro, em arco.
+function voar(origem, destino, cls, opcoes) {
+  if (REDUZIR_MOVIMENTO || !origem || !destino) return;
+  const o = opcoes || {};
+  const alt = o.alt === undefined ? 60 : o.alt;
+  const dur = o.dur || 800;
+  const giro = o.giro === undefined ? 360 : o.giro;
   const a = centroDe(origem);
   const b = centroDe(destino);
-  const f = el('div', 'voando ' + (cls || ''), conteudo || '');
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+
+  const f = el('div', 'voando ' + cls);
   f.style.left = a.x + 'px';
   f.style.top = a.y + 'px';
   document.body.appendChild(f);
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      f.style.transform = 'translate(' + (b.x - a.x) + 'px, ' + (b.y - a.y) + 'px) scale(.8)';
-    })
+
+  const anim = f.animate(
+    [
+      { transform: 'translate(0px, 0px) scale(1) rotate(0deg)' },
+      { transform: 'translate(' + dx / 2 + 'px, ' + (dy / 2 - alt) + 'px) scale(1.2) rotate(' + giro / 2 + 'deg)', offset: 0.5 },
+      { transform: 'translate(' + dx + 'px, ' + dy + 'px) scale(.85) rotate(' + giro + 'deg)' },
+    ],
+    { duration: dur, easing: 'ease-in-out', fill: 'forwards' }
   );
-  setTimeout(() => f.remove(), 1000);
+  anim.onfinish = () => f.remove();
+  setTimeout(() => f.remove(), dur + 400); // garantia
 }
 
 function noJogador(id) {
@@ -464,7 +675,12 @@ function animarMoedas(mudancas) {
   const ganhos = mudancas.filter((m) => m.dif > 0);
   const perdas = mudancas.filter((m) => m.dif < 0);
   const lanca = (de, para, qtd) => {
-    for (let i = 0; i < Math.min(qtd, 5); i++) setTimeout(() => voar(de, para, '🪙'), i * 90);
+    for (let i = 0; i < Math.min(qtd, 5); i++) {
+      setTimeout(
+        () => voar(de, para, 'moeda-voando', { alt: 40 + Math.random() * 40, dur: 750 + Math.random() * 200 }),
+        i * 110
+      );
+    }
   };
   if (ganhos.length === 1 && perdas.length === 1) {
     lanca(noJogador(perdas[0].id), noJogador(ganhos[0].id), ganhos[0].dif); // extorsão
@@ -486,9 +702,34 @@ function animarCartasDoBaralho(s, novas) {
       if (!linha.endsWith(suf)) return;
       const p = s.players.find((x) => linha.startsWith(x.name + ' '));
       if (!p) return;
-      for (let i = 0; i < qtd; i++) setTimeout(() => voar(centro, noJogador(p.id), '', 'carta-voando'), i * 150);
+      for (let i = 0; i < qtd; i++) {
+        setTimeout(() => voar(centro, noJogador(p.id), 'carta-voando', { alt: 40, dur: 700, giro: 0 }), i * 150);
+      }
     });
   });
+}
+
+// Um brilho viaja do jogador anterior até o da vez
+function animarTurno(s) {
+  if (s.phase === 'over') {
+    turnoAnterior = null;
+    return;
+  }
+  const atual = s.turn;
+  if (turnoAnterior && turnoAnterior !== atual) {
+    const de = noJogador(turnoAnterior);
+    const para = noJogador(atual);
+    voar(de, para, 'brilho-voando', { alt: 30, dur: 650, giro: 0 });
+    if (para && !REDUZIR_MOVIMENTO) {
+      setTimeout(() => {
+        para.classList.remove('chegou');
+        void para.offsetWidth;
+        para.classList.add('chegou');
+        setTimeout(() => para.classList.remove('chegou'), 1000);
+      }, 550);
+    }
+  }
+  turnoAnterior = atual;
 }
 
 // ================= cronômetro =================
@@ -754,24 +995,6 @@ socket.on('state', (d) => {
   renderJogo(d);
 });
 
-function cartaEl(c, minha, animar) {
-  const e = el(
-    'div',
-    'carta' + (c.revealed ? ' revelada' : '') + (minha && c.char ? ' minha' : '') + (animar ? ' virando' : '')
-  );
-  const img = el('img');
-  img.src = c.char ? 'img/' + c.char + '.png' : 'img/verso.png';
-  img.alt = c.char ? NOMES[c.char] : 'Carta oculta';
-  img.draggable = false;
-  img.onerror = () => {
-    e.textContent = c.char ? NOMES[c.char] : '?';
-    if (c.char) e.style.background = COR[c.char];
-  };
-  e.appendChild(img);
-  if (c.char) e.appendChild(el('span', 'nome-carta', NOMES[c.char]));
-  return e;
-}
-
 function nomeDe(s, id) {
   const p = s.players.find((x) => x.id === id);
   return p ? p.name : '?';
@@ -815,9 +1038,9 @@ function renderJogo(d) {
 
   // nova partida (revanche): zera o que era da partida anterior
   if (faseAnterior === 'over' && s.phase !== 'over') {
-    cartasAnteriores = {};
     moedasAnteriores = {};
     logSeqAnterior = null;
+    turnoAnterior = null;
   }
 
   $('barra-info').textContent =
@@ -830,64 +1053,9 @@ function renderJogo(d) {
   }
   logSeqAnterior = s.logSeq;
 
-  // ----- mesa em círculo -----
-  const mesa = $('mesa');
-  mesa.innerHTML = '';
-  mesa.appendChild(el('div', 'tapete'));
-  const centro = el('div', 'centro');
-  centro.appendChild(el('div', 'centro-titulo', 'Baralho'));
-  centro.appendChild(el('div', 'centro-num', String(s.deckCount)));
-  mesa.appendChild(centro);
-
-  const n = s.players.length;
-  const meuIdx = Math.max(0, s.players.findIndex((p) => p.id === meuId));
-  const aguardados = s.timer ? s.timer.ids : [];
-  const cartasAgora = {};
-  let algumVirou = false;
-
-  s.players.forEach((p, k) => {
-    const rel = (k - meuIdx + n) % n; // você sempre fica embaixo
-    const ang = Math.PI / 2 + (rel * 2 * Math.PI) / n;
-    const x = 50 + 40 * Math.cos(ang);
-    const y = 50 + 34 * Math.sin(ang);
-    const ehVez = p.id === s.turn && s.phase !== 'over' && p.alive;
-
-    const box = el(
-      'div',
-      'jogador' + (ehVez ? ' vez' : '') + (p.alive ? '' : ' morto') + (p.id === meuId ? ' eu' : '') + (p.online === false && p.alive ? ' offline' : '')
-    );
-    box.dataset.id = p.id;
-    box.style.left = x + '%';
-    box.style.top = y + '%';
-    if (ehVez) box.appendChild(el('div', 'selo-vez', 'VEZ'));
-
-    const linhaNome = el('div', 'nome');
-    linhaNome.appendChild(avatarEl(p.avatar));
-    linhaNome.appendChild(
-      el('span', 'nome-txt', p.name + (p.id === meuId ? ' (você)' : '') + (p.online === false && p.alive ? ' 📴' : ''))
-    );
-    box.appendChild(linhaNome);
-    box.appendChild(el('div', 'moedas', '🪙 ' + p.coins));
-
-    // quem já respondeu e de quem o jogo espera
-    let selo = null;
-    if (p.alive && s.phase === 'react' && s.reacao && s.reacao.passed.includes(p.id)) selo = ['ok', '✔ passou'];
-    else if (p.alive && s.phase !== 'turn' && s.phase !== 'over' && aguardados.includes(p.id))
-      selo = ['espera', s.phase === 'react' ? '⏳ pensando' : '⏳ decidindo'];
-    if (selo) box.appendChild(el('div', 'selo-resp ' + selo[0], selo[1]));
-
-    const cartas = el('div', 'cartas');
-    p.cards.forEach((c, i) => {
-      const chave = p.id + ':' + i;
-      cartasAgora[chave] = c.revealed;
-      const virou = cartasAnteriores[chave] === false && c.revealed;
-      if (virou) algumVirou = true;
-      cartas.appendChild(cartaEl(c, p.id === meuId, virou));
-    });
-    box.appendChild(cartas);
-    mesa.appendChild(box);
-  });
-  cartasAnteriores = cartasAgora;
+  // ----- mesa (atualizada no lugar, sem redesenhar tudo) -----
+  const algumVirou = atualizarMesa(s);
+  animarTurno(s);
 
   // ----- mudanças de moedas -----
   const mudancas = [];
