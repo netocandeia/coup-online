@@ -278,6 +278,18 @@ teste('Desconexão no meio da troca devolve as cartas ao baralho', () => {
   assert.strictEqual(g.deck.length, baralho);
 });
 
+teste('Fim da partida no meio da troca devolve as cartas ao baralho', () => {
+  const g = jogoBase(2);
+  setCartas(g, 0, 'inquisidor', 'duque');
+  const baralho = g.deck.length;
+  g.action('p0', { type: 'trocar_inq' });
+  todosPassam(g);
+  assert.strictEqual(g.phase, 'exchange');
+  g.forfeit('p1'); // o outro jogador sai e a partida acaba
+  assert.strictEqual(g.phase, 'over');
+  assert.strictEqual(g.deck.length, baralho);
+});
+
 teste('Com 2 jogadores, quem sai dá a vitória ao outro', () => {
   const g = jogoBase(2);
   g.forfeit('p1');
@@ -294,6 +306,26 @@ teste('Golpe que elimina o último oponente encerra a partida', () => {
   assert.strictEqual(g.phase, 'over');
   assert.strictEqual(g.winner, 'J0');
   assert.strictEqual(g.view('p0').resumo.ranking[0].id, 'p0');
+});
+
+teste('Eventos: blefe descoberto e carta perdida chegam para a tela', () => {
+  const g = jogoBase();
+  setCartas(g, 0, 'condessa', 'assassino');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  assert.ok(g.eventos.some((e) => e.tipo === 'blefe' && e.char === 'duque' && e.id === 'p0'));
+  g.chooseLose('p0', 0);
+  assert.ok(g.eventos.some((e) => e.tipo === 'perde' && e.id === 'p0'));
+  assert.strictEqual(g.view('p2').eventoSeq, g.eventoSeq);
+});
+
+teste('Quem já respondeu aparece na visão da janela de contestação', () => {
+  const g = jogoBase();
+  g.action('p0', { type: 'taxas' });
+  g.pass('p1');
+  const v = g.view('p2');
+  assert.deepStrictEqual(v.reacao.passed, ['p1']);
+  assert.ok(v.reacao.responders.includes('p2'));
 });
 
 // =====================================================

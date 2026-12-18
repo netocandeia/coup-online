@@ -70,6 +70,8 @@ class Game {
     this.winner = null;
     this.logs = [];
     this.logSeq = 0;
+    this.eventos = []; // acontecimentos para a tela destacar (carta revelada, blefe...)
+    this.eventoSeq = 0;
     this.winnerId = null;
     this.ordem = []; // jogadores na ordem em que foram eliminados
     this.stats = {};
@@ -86,6 +88,12 @@ class Game {
     this.logs.push(msg);
     this.logSeq++;
     if (this.logs.length > 80) this.logs.shift();
+  }
+
+  evento(e) {
+    this.eventoSeq++;
+    this.eventos.push({ seq: this.eventoSeq, ...e });
+    if (this.eventos.length > 20) this.eventos.shift();
   }
 
   // Dá moedas respeitando o limite de 10. Retorna quantas foram realmente ganhas.
@@ -114,7 +122,11 @@ class Game {
   // Se o jogador realmente tem o personagem, troca a carta por outra do baralho
   proveCard(player, char) {
     const card = player.cards.find((c) => !c.revealed && c.char === char);
-    if (!card) return false;
+    if (!card) {
+      this.evento({ tipo: 'blefe', id: player.id, nome: player.name, char });
+      return false;
+    }
+    this.evento({ tipo: 'prova', id: player.id, nome: player.name, char });
     this.deck.push(card.char);
     shuffle(this.deck);
     card.char = this.deck.pop();
@@ -304,9 +316,10 @@ class Game {
     this.endTurn();
     return null;
   }
-   // Revela a carta, devolve ao baralho e compra outra
+  // Revela a carta, devolve ao baralho e compra outra
   trocarCarta(p, idx) {
     const carta = p.cards[idx];
+    this.evento({ tipo: 'troca', id: p.id, nome: p.name, char: carta.char });
     this.log(`${p.name} revelou ${NOMES[carta.char]} e trocou a carta por outra do baralho.`);
     this.deck.push(carta.char);
     shuffle(this.deck);
@@ -435,6 +448,7 @@ class Game {
 
   revealCard(p, idx) {
     p.cards[idx].revealed = true;
+    this.evento({ tipo: 'perde', id: p.id, nome: p.name, char: p.cards[idx].char });
     this.log(`${p.name} perdeu a influência ${NOMES[p.cards[idx].char]}.`);
     if (this.hidden(p) === 0) {
       p.alive = false;
@@ -459,6 +473,11 @@ class Game {
   checkWin() {
     const vivos = this.alive();
     if (vivos.length === 1) {
+      // se alguém estava no meio de uma troca, as cartas compradas voltam ao baralho
+      if (this.pending && this.pending.drawn) {
+        this.deck.push(...this.pending.drawn);
+        this.pending.drawn = null;
+      }
       this.phase = 'over';
       this.winner = vivos[0].name;
       this.winnerId = vivos[0].id;
@@ -599,8 +618,10 @@ class Game {
   }
 
   // ---------- o que cada jogador pode ver ----------
-  view(viewerId) {
+    view(viewerId) {
     const pd = this.pending;
+
+    // o que eu posso responder agora (contestar, bloquear, deixar passar)
     let myReact = null;
     if (this.phase === 'react') {
       const ok = this.responders().some((r) => r.id === viewerId) && !pd.passed.includes(viewerId);
@@ -613,6 +634,7 @@ class Game {
       }
     }
 
+    // Inquisidor examinando: só o Inquisidor vê a carta
     let inspect = null;
     let inspectChar = null;
     if (this.phase === 'inspect') {
@@ -622,6 +644,7 @@ class Game {
       }
     }
 
+    // resumo do fim da partida
     let resumo = null;
     if (this.phase === 'over') {
       const venc = this.players.find((p) => p.alive);
@@ -632,6 +655,13 @@ class Game {
         ranking,
         stats: this.players.map((p) => ({ id: p.id, name: p.name, ...this.stats[p.id] })),
       };
+    }
+
+    // quem já respondeu na janela de contestação/bloqueio
+    let reacao = null;
+    if (this.phase === 'react') {
+      const rs = this.responders().map((r) => r.id);
+      reacao = { responders: rs, passed: pd.passed.filter((id) => rs.includes(id)) };
     }
 
     return {
@@ -662,6 +692,9 @@ class Game {
       inspect,
       inspectChar,
       resumo,
+      reacao,
+      eventos: this.eventos.slice(-10),
+      eventoSeq: this.eventoSeq,
     };
   }
 }

@@ -48,6 +48,15 @@ const ACOES = {
   trocar_inq: 'Comprar 1 carta · Inquisidor',
   examinar: 'Examinar carta · Inquisidor',
 };
+const NOME_ACAO = {
+  ajuda_externa: 'Ajuda Externa',
+  taxas: 'Taxas',
+  assassinar: 'Assassinar',
+  extorquir: 'Extorquir',
+  trocar: 'Trocar cartas',
+  trocar_inq: 'Comprar 1 carta',
+  examinar: 'Examinar carta',
+};
 const CUSTO = { golpe: 7, assassinar: 3 };
 const COM_ALVO = ['golpe', 'assassinar', 'extorquir', 'examinar'];
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
@@ -109,6 +118,7 @@ montarSeletorAvatar();
 
 // ================= estado local =================
 let ultimo = null; // último estado recebido (usado pelo botão Cancelar)
+let salaAtual = null;
 let cartasAnteriores = {};
 let moedasAnteriores = {};
 let logSeqAnterior = null;
@@ -117,6 +127,10 @@ let agiaAntes = false;
 let chatMsgs = [];
 let vitoriaFechada = false;
 let confeteFeito = false;
+let eventoVisto = null; // último evento (carta revelada etc.) já mostrado
+const filaDestaque = [];
+let mostrandoDestaque = false;
+let anuncioChave = '';
 
 function resetarEstado() {
   cartasAnteriores = {};
@@ -126,6 +140,8 @@ function resetarEstado() {
   agiaAntes = false;
   vitoriaFechada = false;
   confeteFeito = false;
+  eventoVisto = null;
+  filaDestaque.length = 0;
   $('vitoria').classList.add('hidden');
   piscar(false);
 }
@@ -235,6 +251,74 @@ socket.on('sala_encerrada', () => { resetarEstado(); mostrar('tela-inicio'); toa
 // ================= carta de consulta =================
 $('ref-carta').onclick = () => $('ref-carta').classList.toggle('virada');
 
+// ================= como jogar =================
+$('btn-ajuda').onclick = () => $('ajuda').classList.remove('hidden');
+$('ajuda-fechar').onclick = () => $('ajuda').classList.add('hidden');
+$('ajuda').onclick = (e) => { if (e.target === $('ajuda')) $('ajuda').classList.add('hidden'); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('ajuda').classList.add('hidden'); });
+
+// ================= link de convite =================
+function salaDoLink() {
+  try {
+    const c = new URLSearchParams(location.search).get('sala');
+    return c && /^[A-Za-z]{4}$/.test(c) ? c.toUpperCase() : null;
+  } catch (e) {
+    return null;
+  }
+}
+const salaConvite = salaDoLink();
+if (salaConvite) {
+  $('codigo').value = salaConvite;
+  $('convite-aviso').textContent =
+    '🎟️ Você foi convidado para a sala ' + salaConvite + '! Escolha seu nome e avatar e clique em "Entrar na sala".';
+  $('convite-aviso').classList.remove('hidden');
+  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+}
+
+function linkDaSala(code) {
+  return location.origin + '/?sala=' + code;
+}
+
+async function copiarTexto(texto) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    return true;
+  } catch (e) {
+    try {
+      const t = document.createElement('textarea');
+      t.value = texto;
+      t.style.position = 'fixed';
+      t.style.opacity = '0';
+      document.body.appendChild(t);
+      t.select();
+      const ok = document.execCommand('copy');
+      t.remove();
+      return ok;
+    } catch (e2) {
+      return false;
+    }
+  }
+}
+
+async function copiarLinkDaSala() {
+  if (!salaAtual) return;
+  const link = linkDaSala(salaAtual);
+  const ok = await copiarTexto(link);
+  toast(ok ? '🔗 Link copiado! Mande para seus amigos.' : 'Não deu para copiar. O link é: ' + link);
+}
+$('btn-copiar-link').onclick = copiarLinkDaSala;
+$('btn-convidar').onclick = copiarLinkDaSala;
+
+if (navigator.share) {
+  $('btn-compartilhar').classList.remove('hidden');
+  $('btn-compartilhar').onclick = () => {
+    if (!salaAtual) return;
+    navigator
+      .share({ title: 'Coup Online', text: 'Vem jogar Coup comigo! Sala ' + salaAtual, url: linkDaSala(salaAtual) })
+      .catch(() => {});
+  };
+}
+
 // ================= início e lobby =================
 $('nome').value = lerLocal('coup_nome') || '';
 function nomeDigitado() {
@@ -264,6 +348,7 @@ function renderPlacar(cont, placar, partidas) {
 }
 
 socket.on('lobby', (d) => {
+  salaAtual = d.code;
   meuId = d.meuId;
   souEspectador = false;
   chatMsgs = d.chat || [];
@@ -406,6 +491,172 @@ function animarCartasDoBaralho(s, novas) {
   });
 }
 
+// ================= cronômetro =================
+let prazoLocal = null; // momento, no relógio deste aparelho, em que o tempo acaba
+let totalCron = 90000;
+let cronIds = [];
+let cronNome = '';
+
+function formatarTempo(ms) {
+  const seg = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0');
+}
+
+function tickCronometro() {
+  const box = $('cronometro');
+  if (prazoLocal === null) {
+    box.classList.add('hidden');
+    return;
+  }
+  const resta = prazoLocal - Date.now();
+  box.classList.remove('hidden');
+  $('cron-barra').style.width = Math.max(0, Math.min(100, (resta / totalCron) * 100)) + '%';
+  box.classList.toggle('urgente', resta <= 20000);
+  const souEu = cronIds.includes(meuId);
+  $('cron-texto').textContent =
+    '⏱ ' + formatarTempo(resta) + (souEu ? ' — sua jogada!' : ' — aguardando ' + cronNome);
+}
+setInterval(tickCronometro, 250);
+
+function atualizarCronometro(s, recebidoEm) {
+  if (!s.timer) {
+    prazoLocal = null;
+    tickCronometro();
+    return;
+  }
+  prazoLocal = recebidoEm + s.timer.restante;
+  totalCron = s.timer.total;
+  cronIds = s.timer.ids;
+  cronNome = s.timer.ids.map((id) => nomeDe(s, id)).join(', ');
+  tickCronometro();
+}
+
+// ================= carta revelada em destaque =================
+function textosDoEvento(e) {
+  const c = NOMES[e.char] || '?';
+  if (e.tipo === 'prova') return [e.nome + ' revelou ' + c + '!', 'Tinha mesmo. A carta volta ao baralho e ele compra outra.'];
+  if (e.tipo === 'blefe') return [e.nome + ' estava blefando!', 'Não tinha ' + c + '.'];
+  if (e.tipo === 'perde') return [e.nome + ' perdeu ' + c, 'Essa influência está fora do jogo.'];
+  return [e.nome + ' revelou ' + c, 'e trocou a carta por outra do baralho.'];
+}
+
+function mostrarProximoDestaque() {
+  if (mostrandoDestaque) return;
+  const e = filaDestaque.shift();
+  if (!e) return;
+  mostrandoDestaque = true;
+
+  const box = $('destaque');
+  box.innerHTML = '';
+  box.className = 'destaque ' + e.tipo;
+
+  const carta = el('div', 'carta-grande');
+  const img = el('img');
+  img.src = 'img/' + e.char + '.png';
+  img.alt = NOMES[e.char] || '';
+  img.onerror = () => {
+    img.remove();
+    carta.appendChild(document.createTextNode(NOMES[e.char] || '?'));
+    carta.style.background = COR[e.char] || '#3b3f55';
+  };
+  carta.appendChild(img);
+  if (e.tipo === 'blefe') carta.appendChild(el('div', 'carimbo', 'BLEFE!'));
+  box.appendChild(carta);
+
+  const [t1, t2] = textosDoEvento(e);
+  box.appendChild(el('div', 'dest-titulo', t1));
+  box.appendChild(el('div', 'dest-sub', t2));
+
+  $('mesa-area').classList.add('revelando');
+  void box.offsetWidth; // reinicia a animação
+  box.classList.add('ativo');
+  if (e.tipo === 'blefe') som('contesta');
+  else if (e.tipo === 'prova') som('virar');
+
+  setTimeout(() => {
+    box.classList.remove('ativo');
+    $('mesa-area').classList.remove('revelando');
+    mostrandoDestaque = false;
+    setTimeout(mostrarProximoDestaque, 250);
+  }, 2800);
+}
+
+function processarEventos(s) {
+  const lista = s.eventos || [];
+  const seq = s.eventoSeq || 0;
+  if (eventoVisto === null) {
+    eventoVisto = seq; // primeira vez: não reexibe o que já aconteceu
+    return;
+  }
+  if (seq < eventoVisto) eventoVisto = 0; // começou outra partida (revanche)
+  lista.filter((e) => e.seq > eventoVisto).forEach((e) => filaDestaque.push(e));
+  eventoVisto = seq;
+  mostrarProximoDestaque();
+}
+
+// ================= anúncio da ação no centro da mesa =================
+function atualizarAnuncio(s) {
+  const box = $('anuncio');
+  const pd = s.pending;
+  if (!pd || !['react', 'exchange', 'inspect'].includes(s.phase)) {
+    anuncioChave = '';
+    box.className = 'anuncio hidden';
+    box.innerHTML = '';
+    return;
+  }
+
+  const bloqueio = s.phase === 'react' && pd.stage === 'blockchallenge';
+  let char = null;
+  let t1;
+  let t2;
+  let t3 = '';
+  if (bloqueio) {
+    char = pd.blockChar;
+    t1 = nomeDe(s, pd.blocker) + ' bloqueia';
+    t2 = 'dizendo ter ' + NOMES[pd.blockChar];
+    t3 = 'Alguém quer contestar o bloqueio?';
+  } else {
+    char = pd.char;
+    t1 = nomeDe(s, pd.actor) + ' usa ' + (NOME_ACAO[pd.type] || pd.type);
+    if (pd.target) t1 += ' em ' + nomeDe(s, pd.target);
+    t2 = pd.char ? 'diz ter ' + NOMES[pd.char] : 'Pode ser bloqueada por quem disser ter o Duque';
+    if (s.phase === 'react') t3 = pd.stage === 'challenge' ? 'Alguém quer contestar?' : 'Alguém quer bloquear?';
+    else if (s.phase === 'exchange') t3 = 'Escolhendo as cartas...';
+    else t3 = 'Examinando uma carta...';
+  }
+
+  const chave = [t1, t2, t3, char].join('|');
+  if (chave === anuncioChave) return;
+  anuncioChave = chave;
+
+  box.innerHTML = '';
+  box.className = 'anuncio';
+  const carta = el('div', 'anuncio-carta');
+  if (char) {
+    const img = el('img');
+    img.src = 'img/' + char + '.png';
+    img.alt = NOMES[char];
+    img.onerror = () => {
+      img.remove();
+      carta.appendChild(document.createTextNode(NOMES[char]));
+      carta.style.background = COR[char];
+    };
+    carta.appendChild(img);
+  } else {
+    carta.textContent = '🪙';
+  }
+  box.appendChild(carta);
+
+  const txt = el('div', 'anuncio-texto');
+  txt.appendChild(el('div', 'anuncio-t1', t1));
+  txt.appendChild(el('div', 'anuncio-t2', t2));
+  if (t3) txt.appendChild(el('div', 'anuncio-t3', t3));
+  box.appendChild(txt);
+
+  void box.offsetWidth;
+  box.classList.add('entra');
+}
+
 // ================= tela de vitória =================
 function lancarConfete() {
   const box = $('confete');
@@ -497,46 +748,6 @@ function renderVitoria(d, s) {
   botoesFimDeJogo(d, b, true);
 }
 
-// ================= cronômetro =================
-let prazoLocal = null; // momento, no relógio deste aparelho, em que o tempo acaba
-let totalCron = 90000;
-let cronIds = [];
-let cronNome = '';
-
-function formatarTempo(ms) {
-  const seg = Math.max(0, Math.ceil(ms / 1000));
-  return Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0');
-}
-
-function tickCronometro() {
-  const box = $('cronometro');
-  if (prazoLocal === null) {
-    box.classList.add('hidden');
-    return;
-  }
-  const resta = prazoLocal - Date.now();
-  box.classList.remove('hidden');
-  $('cron-barra').style.width = Math.max(0, Math.min(100, (resta / totalCron) * 100)) + '%';
-  box.classList.toggle('urgente', resta <= 20000);
-  const souEu = cronIds.includes(meuId);
-  $('cron-texto').textContent =
-    '⏱ ' + formatarTempo(resta) + (souEu ? ' — sua jogada!' : ' — aguardando ' + cronNome);
-}
-setInterval(tickCronometro, 250);
-
-function atualizarCronometro(s, recebidoEm) {
-  if (!s.timer) {
-    prazoLocal = null;
-    tickCronometro();
-    return;
-  }
-  prazoLocal = recebidoEm + s.timer.restante;
-  totalCron = s.timer.total;
-  cronIds = s.timer.ids;
-  cronNome = s.timer.ids.map((id) => nomeDe(s, id)).join(', ');
-  tickCronometro();
-}
-
 // ================= jogo =================
 socket.on('state', (d) => {
   d.recebidoEm = Date.now();
@@ -594,6 +805,7 @@ function precisaAgir(s) {
 
 function renderJogo(d) {
   ultimo = d;
+  salaAtual = d.code;
   meuId = d.meuId;
   souEspectador = !!d.souEspectador;
   chatMsgs = d.chat || chatMsgs;
@@ -629,6 +841,7 @@ function renderJogo(d) {
 
   const n = s.players.length;
   const meuIdx = Math.max(0, s.players.findIndex((p) => p.id === meuId));
+  const aguardados = s.timer ? s.timer.ids : [];
   const cartasAgora = {};
   let algumVirou = false;
 
@@ -655,6 +868,13 @@ function renderJogo(d) {
     );
     box.appendChild(linhaNome);
     box.appendChild(el('div', 'moedas', '🪙 ' + p.coins));
+
+    // quem já respondeu e de quem o jogo espera
+    let selo = null;
+    if (p.alive && s.phase === 'react' && s.reacao && s.reacao.passed.includes(p.id)) selo = ['ok', '✔ passou'];
+    else if (p.alive && s.phase !== 'turn' && s.phase !== 'over' && aguardados.includes(p.id))
+      selo = ['espera', s.phase === 'react' ? '⏳ pensando' : '⏳ decidindo'];
+    if (selo) box.appendChild(el('div', 'selo-resp ' + selo[0], selo[1]));
 
     const cartas = el('div', 'cartas');
     p.cards.forEach((c, i) => {
@@ -838,7 +1058,10 @@ function renderJogo(d) {
     $('vitoria').classList.add('hidden');
   }
 
+  // ----- cronômetro, carta revelada e anúncio da ação -----
   atualizarCronometro(s, d.recebidoEm || Date.now());
+  processarEventos(s);
+  atualizarAnuncio(s);
 
   // ----- sons e animações -----
   if (s.phase === 'over' && faseAnterior && faseAnterior !== 'over') {
