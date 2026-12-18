@@ -446,6 +446,11 @@ class Game {
 
   afterLoss(next) {
     if (this.checkWin()) return;
+    // se quem fez a ação saiu da partida no meio do caminho, a ação é cancelada
+    if (next.type !== 'endTurn' && this.pending && !this.byId(this.pending.actor).alive) {
+      this.log('A ação foi cancelada porque o jogador saiu da partida.');
+      return this.endTurn();
+    }
     if (next.type === 'endTurn') this.endTurn();
     else if (next.type === 'resolveAction') this.resolveAction();
     else if (next.type === 'afterChallenge') this.advanceToBlock();
@@ -474,15 +479,101 @@ class Game {
     this.log(`Vez de ${this.cur().name}.`);
   }
 
+    // ---------- cronômetro de turno ----------
+  // Quem o jogo está esperando agora? (usado pelo servidor para o cronômetro)
+  esperando() {
+    const pd = this.pending;
+    const k = (txt) => `${txt}:${this.logSeq}`;
+    switch (this.phase) {
+      case 'turn':
+        return { chave: k('turn:' + this.cur().id), ids: [this.cur().id] };
+      case 'react': {
+        const ids = this.responders().filter((r) => !pd.passed.includes(r.id)).map((r) => r.id);
+        return ids.length ? { chave: k('react:' + pd.stage), ids } : null;
+      }
+      case 'lose':
+        return { chave: k('lose:' + this.loseInfo.player), ids: [this.loseInfo.player] };
+      case 'swap':
+        return { chave: k('swap:' + this.swapInfo.player), ids: [this.swapInfo.player] };
+      case 'exchange':
+        return { chave: k('exchange'), ids: [pd.actor] };
+      case 'inspect': {
+        const quem = pd.inspect.step === 'pick' ? pd.target : pd.actor;
+        return { chave: k('inspect:' + pd.inspect.step), ids: [quem] };
+      }
+      default:
+        return null;
+    }
+  }
+
+  cartaOcultaAleatoria(p) {
+    const idx = p.cards.map((c, i) => (c.revealed ? -1 : i)).filter((i) => i >= 0);
+    return idx[Math.floor(Math.random() * idx.length)];
+  }
+
+  // Jogada automática quando o tempo acaba
+  autoPlay(ids) {
+    const nomes = ids.map((i) => this.byId(i)).filter(Boolean).map((p) => p.name).join(', ');
+    this.log(`⏱️ Tempo esgotado! Jogada automática para ${nomes}.`);
+    const pd = this.pending;
+    const estagio = pd ? pd.stage : null;
+
+    switch (this.phase) {
+      case 'turn': {
+        const p = this.cur();
+        if (p.coins >= 10) {
+          // com 10 moedas o Golpe é obrigatório: alvo e palpite sorteados
+          const alvos = this.alive().filter((x) => x.id !== p.id);
+          const alvo = alvos[Math.floor(Math.random() * alvos.length)];
+          const palpite = CHARS[Math.floor(Math.random() * CHARS.length)];
+          this.action(p.id, { type: 'golpe', target: alvo.id, guess: palpite });
+        } else {
+          this.action(p.id, { type: 'renda' });
+        }
+        break;
+      }
+      case 'react':
+        for (const id of ids) {
+          if (this.phase !== 'react' || this.pending !== pd || pd.stage !== estagio) break;
+          this.pass(id);
+        }
+        break;
+      case 'lose': {
+        const p = this.byId(this.loseInfo.player);
+        this.chooseLose(p.id, this.cartaOcultaAleatoria(p));
+        break;
+      }
+      case 'swap': {
+        const p = this.byId(this.swapInfo.player);
+        this.chooseSwap(p.id, this.cartaOcultaAleatoria(p));
+        break;
+      }
+      case 'exchange': {
+        const keep = this.hidden(this.byId(pd.actor));
+        this.chooseExchange(pd.actor, Array.from({ length: keep }, (_, i) => i));
+        break;
+      }
+      case 'inspect': {
+        if (pd.inspect.step === 'pick') {
+          const t = this.byId(pd.target);
+          this.inspectPick(t.id, this.cartaOcultaAleatoria(t));
+        } else {
+          this.inspectDecide(pd.actor, false);
+        }
+        break;
+      }
+    }
+  }
+
   // ---------- desconexão ----------
-  forfeit(id) {
+  forfeit(id, motivo = 'saiu da partida.') {
     const p = this.byId(id);
     if (!p || !p.alive || this.phase === 'over') return;
     p.cards.forEach((c) => (c.revealed = true));
     p.alive = false;
     p.coins = 0;
     this.ordem.push({ id: p.id, name: p.name, saiu: true });
-    this.log(`${p.name} saiu da partida.`);
+    this.log(`${p.name} ${motivo}`);
     if (this.checkWin()) return;
 
     const pd = this.pending;

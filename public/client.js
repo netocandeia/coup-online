@@ -228,6 +228,7 @@ socket.on('connect', () => $('conexao').classList.add('hidden'));
 socket.on('disconnect', () => $('conexao').classList.remove('hidden'));
 socket.on('erro', toast);
 socket.on('aviso', toast);
+socket.on('connect_error', (e) => toast('Erro de conexão: ' + e.message));
 socket.on('sem_sala', () => { resetarEstado(); mostrar('tela-inicio'); });
 socket.on('sala_encerrada', () => { resetarEstado(); mostrar('tela-inicio'); toast('A sala foi encerrada.'); });
 
@@ -331,6 +332,8 @@ socket.on('reacao', ({ id, emoji }) => {
 
 // ================= histórico colorido =================
 function classificarLog(t) {
+  if (t.includes('Tempo esgotado')) return ['turno', '⏱️'];
+  if (t.includes('inatividade')) return ['perda', '💤'];
   if (t.includes('🏆')) return ['vitoria', '🏆'];
   if (t.startsWith('Vez de ')) return ['turno', '▶️'];
   if (t.includes(' contesta ')) return ['contesta', '⚔️'];
@@ -494,8 +497,51 @@ function renderVitoria(d, s) {
   botoesFimDeJogo(d, b, true);
 }
 
+// ================= cronômetro =================
+let prazoLocal = null; // momento, no relógio deste aparelho, em que o tempo acaba
+let totalCron = 90000;
+let cronIds = [];
+let cronNome = '';
+
+function formatarTempo(ms) {
+  const seg = Math.max(0, Math.ceil(ms / 1000));
+  return Math.floor(seg / 60) + ':' + String(seg % 60).padStart(2, '0');
+}
+
+function tickCronometro() {
+  const box = $('cronometro');
+  if (prazoLocal === null) {
+    box.classList.add('hidden');
+    return;
+  }
+  const resta = prazoLocal - Date.now();
+  box.classList.remove('hidden');
+  $('cron-barra').style.width = Math.max(0, Math.min(100, (resta / totalCron) * 100)) + '%';
+  box.classList.toggle('urgente', resta <= 20000);
+  const souEu = cronIds.includes(meuId);
+  $('cron-texto').textContent =
+    '⏱ ' + formatarTempo(resta) + (souEu ? ' — sua jogada!' : ' — aguardando ' + cronNome);
+}
+setInterval(tickCronometro, 250);
+
+function atualizarCronometro(s, recebidoEm) {
+  if (!s.timer) {
+    prazoLocal = null;
+    tickCronometro();
+    return;
+  }
+  prazoLocal = recebidoEm + s.timer.restante;
+  totalCron = s.timer.total;
+  cronIds = s.timer.ids;
+  cronNome = s.timer.ids.map((id) => nomeDe(s, id)).join(', ');
+  tickCronometro();
+}
+
 // ================= jogo =================
-socket.on('state', (d) => renderJogo(d));
+socket.on('state', (d) => {
+  d.recebidoEm = Date.now();
+  renderJogo(d);
+});
 
 function cartaEl(c, minha, animar) {
   const e = el(
@@ -791,6 +837,8 @@ function renderJogo(d) {
     confeteFeito = false;
     $('vitoria').classList.add('hidden');
   }
+
+  atualizarCronometro(s, d.recebidoEm || Date.now());
 
   // ----- sons e animações -----
   if (s.phase === 'over' && faseAnterior && faseAnterior !== 'over') {

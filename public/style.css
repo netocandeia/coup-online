@@ -365,3 +365,21 @@ button.mini { padding: 6px 10px; font-size: 14px; margin: 2px; }
   #vitoria-botoes button { display: block; width: 100%; margin: 6px 0; padding: 14px 10px; font-size: 16px; }
   #tela-inicio #av-emojis button { font-size: 24px; padding: 6px 10px; }
 }
+/* =============== Cronômetro de turno =============== */
+#cronometro {
+  position: relative; height: 26px; margin-bottom: 8px; border-radius: 13px;
+  background: #12060a; border: 1px solid #d4af3744; overflow: hidden;
+}
+#cron-barra {
+  position: absolute; top: 0; bottom: 0; left: 0; width: 100%;
+  background: linear-gradient(90deg, #7a1f35, #d4af37);
+  transition: width .25s linear;
+}
+#cron-texto {
+  position: relative; display: block; text-align: center;
+  line-height: 26px; font-size: 13px; font-weight: 700; text-shadow: 0 1px 3px #000;
+}
+#cronometro.urgente #cron-barra {
+  background: linear-gradient(90deg, #c92a2a, #ff6b6b);
+  animation: pulsa 1s ease-in-out infinite;
+}
