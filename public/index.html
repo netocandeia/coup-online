@@ -14,32 +14,75 @@
   <button id="btn-ajuda" class="mini" title="Como jogar">❓</button>
   <button id="btn-som" class="mini" title="Ligar/desligar sons">🔊</button>
 
+  <!-- ===== Tela inicial ===== -->
   <div id="tela-inicio" class="tela">
-    <h1>👑 Coup</h1>
-    <div id="convite-aviso" class="hidden"></div>
-    <input id="nome" placeholder="Seu nome" maxlength="16" />
-
-    <div id="avatar-picker">
-      <div class="av-titulo">Escolha seu avatar</div>
-      <div id="av-preview"></div>
-      <div id="av-emojis"></div>
-      <div id="av-cores"></div>
+    <div class="hero">
+      <div class="hero-cartas" aria-hidden="true">
+        <span class="deco c1"></span>
+        <span class="deco c2"></span>
+        <span class="deco c3"></span>
+        <span class="deco c4"></span>
+        <span class="deco c5"></span>
+        <span class="deco c6"></span>
+      </div>
+      <div class="logo">👑</div>
+      <h1>COUP</h1>
+      <p class="subtitulo">Blefe · Dedução · Intriga</p>
     </div>
 
-    <button id="btn-criar">Criar sala</button>
-    <hr />
-    <input id="codigo" placeholder="Código da sala" maxlength="4" />
-    <button id="btn-entrar">Entrar na sala</button>
+    <div class="cartao-entrada">
+      <div id="convite-aviso" class="hidden"></div>
+      <input id="nome" placeholder="Seu nome" maxlength="16" />
+
+      <div id="avatar-picker">
+        <div class="av-titulo">Escolha seu avatar</div>
+        <div id="av-preview"></div>
+        <div id="av-emojis"></div>
+        <div id="av-cores"></div>
+      </div>
+
+      <button id="btn-criar">Criar sala</button>
+      <hr />
+      <input id="codigo" placeholder="Código da sala" maxlength="4" />
+      <button id="btn-entrar">Entrar na sala</button>
+    </div>
   </div>
 
+  <!-- ===== Lobby ===== -->
   <div id="tela-lobby" class="tela hidden">
-    <h2>Sala <span id="lobby-codigo"></span></h2>
-    <p>Envie o código ou o link para seus amigos.</p>
+    <h2>Sala de espera</h2>
+
+    <div id="lobby-mesa">
+      <div class="tapete-mini"></div>
+      <div class="lobby-centro">
+        <div class="lobby-rotulo">SALA</div>
+        <div id="lobby-codigo" class="lobby-codigo"></div>
+        <div class="lobby-pilha">
+          <span class="carta-pilha" style="--i:0"></span>
+          <span class="carta-pilha" style="--i:1"></span>
+          <span class="carta-pilha" style="--i:2"></span>
+        </div>
+      </div>
+      <div id="lobby-assentos"></div>
+    </div>
+
     <div class="lobby-botoes">
       <button id="btn-copiar-link">📋 Copiar link da sala</button>
       <button id="btn-compartilhar" class="hidden">📤 Compartilhar</button>
     </div>
-    <ul id="lobby-lista"></ul>
+
+    <div id="tema-box">
+      <div class="tema-titulo">🎨 Tema da mesa <span id="tema-aviso"></span></div>
+      <div class="tema-linha">
+        <span class="tema-rotulo">Tapete</span>
+        <div id="tema-tapetes"></div>
+      </div>
+      <div class="tema-linha">
+        <span class="tema-rotulo">Verso das cartas</span>
+        <div id="tema-versos"></div>
+      </div>
+    </div>
+
     <div id="lobby-placar" class="placar"></div>
     <button id="btn-iniciar">Iniciar partida</button>
     <p id="lobby-aviso"></p>
@@ -47,10 +90,12 @@
     <button id="btn-sair-lobby" class="neutro">Sair da sala</button>
   </div>
 
+  <!-- ===== Jogo ===== -->
   <div id="tela-jogo" class="tela hidden">
     <div id="barra">
       <span id="barra-info"></span>
       <span>
+        <button id="btn-ref" class="mini">📖 Cartas</button>
         <button id="btn-convidar" class="mini">🔗 Convidar</button>
         <button id="btn-sair" class="mini neutro">🚪 Sair</button>
       </span>
@@ -71,10 +116,12 @@
     <div id="jogo-chat-slot"></div>
 
     <div id="ref-carta" title="Clique para virar a carta">
+      <button id="ref-fechar" class="mini neutro">✖ Fechar</button>
       <div class="ref-inner">
         <div class="ref-face ref-frente"><img src="img/personagens.png" alt="Personagens" /></div>
         <div class="ref-face ref-verso"><img src="img/resumo.png" alt="Resumo do turno" /></div>
       </div>
+      <div class="ref-dica">Toque na carta para virar</div>
     </div>
   </div>
 
@@ -152,11 +199,13 @@
         <li>Ninguém passa de <b>10 moedas</b>.</li>
         <li>Cada jogada tem <b>1 minuto e 30 segundos</b>. Se o tempo acabar, o jogo joga por você (Renda ou "deixar passar"). Com 3 jogadas automáticas seguidas, você é removido da partida.</li>
         <li>Se você perder a conexão, tem alguns minutos para voltar à mesma partida.</li>
+        <li>O botão <b>⏭️ Passar auto</b> deixa passar sozinho as ações que não são contra você.</li>
       </ul>
 
       <h3>Dicas</h3>
       <ul>
-        <li>A carta no canto da tela vira ao clicar: mostra os personagens e o resumo do turno.</li>
+        <li>A carta de consulta mostra os personagens e o resumo do turno. No computador ela fica no canto da tela, e no celular abre no botão 📖 Cartas.</li>
+        <li>Segure o dedo (ou o clique) em um botão de ação para ver o que ele faz.</li>
         <li>Use o chat e as reações (😈 🤔 😱) para pressionar os outros. O blefe é social!</li>
         <li>O botão 🔊 liga e desliga os sons.</li>
       </ul>

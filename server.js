@@ -27,6 +27,8 @@ const PALAVRAS_PROIBIDAS = []; // ex.: ['palavra1', 'palavra2'] (vazio = não fi
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
 const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
 const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
+const TAPETES = ['vinho', 'verde', 'azul', 'roxo'];
+const VERSOS = ['classico', 'ouro', 'esmeralda', 'safira'];
 
 // sala: { code, host, players:[], espectadores:[], game, chat:[], placar:{}, partidas, ip, afk, timer... }
 // jogador: { id (público), token (secreto), name, avatar, sid (socket atual), online, timer }
@@ -209,6 +211,7 @@ function enviar(sala, p) {
     chat: sala.chat,
     espectadores: sala.espectadores.length,
     partidas: sala.partidas,
+    tema: sala.tema,
     placar: placarLista(sala),
   };
   if (sala.game) {
@@ -356,6 +359,7 @@ io.on('connection', (socket) => {
       chat: [],
       placar: {},
       partidas: 0,
+      tema: { tapete: 'vinho', verso: 'classico' },
       ip,
       afk: {},
       timer: null,
@@ -440,6 +444,16 @@ io.on('connection', (socket) => {
     if (sala.players.length < 2) return socket.emit('erro', 'São necessários pelo menos 2 jogadores online para a revanche.');
     sala.afk = {};
     sala.game = new Game(sala.players);
+    transmitir(sala);
+  });
+
+    // O anfitrião escolhe o tema da mesa (só no lobby)
+  socket.on('tema', (dados) => {
+    const { sala, p } = contexto(token);
+    if (!sala || !p || sala.game || sala.host !== p.id) return;
+    const d = dados || {};
+    if (TAPETES.includes(d.tapete)) sala.tema.tapete = d.tapete;
+    if (VERSOS.includes(d.verso)) sala.tema.verso = d.verso;
     transmitir(sala);
   });
 

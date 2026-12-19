@@ -697,3 +697,234 @@ button.mini { padding: 6px 10px; font-size: 14px; margin: 2px; }
 
 /* ----- passar automático ----- */
 #btn-autopassar.ligado { background: linear-gradient(#2f9e44, #1f6b2e); color: #fff; }
+
+/* =============== Parte 2: temas, tela inicial, lobby e celular =============== */
+
+/* ----- grupos da mesa (no computador não criam caixa própria) ----- */
+.fila-oponentes, .minha-area { display: contents; }
+
+/* ----- tema: cor do tapete ----- */
+:root { --f0: #3a0f1c; --f1: #6a2034; --f2: #4a1424; --f3: #2a0a14; }
+body[data-tapete="verde"] { --f0: #0f3a22; --f1: #2f7a4f; --f2: #1f5a38; --f3: #0c2e1b; }
+body[data-tapete="azul"]  { --f0: #10264d; --f1: #2c5aa0; --f2: #1c3d73; --f3: #0b1d3d; }
+body[data-tapete="roxo"]  { --f0: #2a1250; --f1: #5b2f9a; --f2: #3e1f6e; --f3: #1d0d3a; }
+
+.tapete, .tapete-mini {
+  background-color: var(--f0);
+  background-image:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 220, 160, .22) 0%, rgba(0, 0, 0, 0) 55%),
+    url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.45 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(ellipse at center, var(--f1) 0%, var(--f2) 55%, var(--f3) 100%);
+}
+
+/* ----- tema: verso das cartas ----- */
+.carta.verso { background-color: #3b0f1c; }
+body[data-verso]:not([data-verso="classico"]) .carta.verso img { display: none; }
+
+body[data-verso="ouro"] .carta.verso,
+body[data-verso="ouro"] .carta-pilha,
+body[data-verso="ouro"] .carta-voando,
+.verso-prev.v-ouro {
+  background:
+    repeating-linear-gradient(45deg, rgba(241, 215, 122, .5) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgba(241, 215, 122, .5) 0 2px, transparent 2px 9px),
+    radial-gradient(circle at 50% 50%, #4a1424, #2a0a14);
+}
+body[data-verso="esmeralda"] .carta.verso,
+body[data-verso="esmeralda"] .carta-pilha,
+body[data-verso="esmeralda"] .carta-voando,
+.verso-prev.v-esmeralda {
+  background:
+    repeating-linear-gradient(45deg, rgba(168, 235, 190, .45) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgba(168, 235, 190, .45) 0 2px, transparent 2px 9px),
+    radial-gradient(circle at 50% 50%, #1f6b45, #0d3a24);
+}
+body[data-verso="safira"] .carta.verso,
+body[data-verso="safira"] .carta-pilha,
+body[data-verso="safira"] .carta-voando,
+.verso-prev.v-safira {
+  background:
+    repeating-linear-gradient(45deg, rgba(160, 200, 255, .45) 0 2px, transparent 2px 9px),
+    repeating-linear-gradient(-45deg, rgba(160, 200, 255, .45) 0 2px, transparent 2px 9px),
+    radial-gradient(circle at 50% 50%, #2c5aa0, #10264d);
+}
+.verso-prev { display: block; width: 100%; height: 100%; }
+.verso-prev.v-classico { background: #3b0f1c url(img/verso.png) center / cover; }
+
+/* ----- tela inicial ----- */
+.hero { position: relative; text-align: center; padding-top: 130px; margin-bottom: 8px; }
+.hero-cartas { position: absolute; top: 0; left: 50%; width: 0; height: 0; pointer-events: none; }
+.deco {
+  position: absolute; left: -37px; top: 0; width: 74px; height: 104px; border-radius: 8px;
+  border: 2px solid #b08d2e; background-size: cover; background-position: center;
+  box-shadow: 0 8px 16px #000a;
+  transform-origin: 50% 170%; transform: rotate(var(--r));
+  animation: deco-flutua 6s ease-in-out infinite; animation-delay: calc(var(--i) * -1s);
+}
+.deco.c1 { --r: -30deg; --i: 0; background-color: #7b4fb3; background-image: url(img/duque.png); }
+.deco.c2 { --r: -18deg; --i: 1; background-color: #3a3a3a; background-image: url(img/assassino.png); }
+.deco.c3 { --r: -6deg;  --i: 2; background-color: #b3262e; background-image: url(img/condessa.png); }
+.deco.c4 { --r: 6deg;   --i: 3; background-color: #2a6fb0; background-image: url(img/capitao.png); }
+.deco.c5 { --r: 18deg;  --i: 4; background-color: #2e8b57; background-image: url(img/embaixador.png); }
+.deco.c6 { --r: 30deg;  --i: 5; background-color: #b8860b; background-image: url(img/inquisidor.png); }
+@keyframes deco-flutua {
+  50% { transform: rotate(calc(var(--r) + 2.5deg)) translateY(-5px); }
+}
+.hero .logo { font-size: 46px; line-height: 1; filter: drop-shadow(0 4px 10px #000a); }
+.hero h1 { margin: 4px 0 0; font-size: 3.6rem; letter-spacing: .18em; }
+.subtitulo {
+  margin: 2px 0 14px; letter-spacing: .3em; text-transform: uppercase;
+  font-size: 12px; color: var(--dourado-claro); opacity: .85;
+}
+.cartao-entrada {
+  max-width: 420px; margin: 0 auto; padding: 18px 16px 14px; border-radius: 16px;
+  background: rgba(42, 14, 23, .82); border: 1px solid #d4af3755; box-shadow: 0 10px 30px #000a;
+}
+
+/* ----- lobby: jogadores ao redor da mesa ----- */
+#lobby-mesa { position: relative; height: 400px; max-width: 640px; margin: 8px auto 4px; }
+.tapete-mini {
+  position: absolute; left: 14%; right: 14%; top: 14%; bottom: 14%; border-radius: 50%;
+  border: 6px solid #3b2412;
+  box-shadow: inset 0 0 70px 14px rgba(0, 0, 0, .75), 0 0 0 3px var(--dourado), 0 10px 26px #000a;
+}
+.lobby-centro {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  text-align: center; pointer-events: none; z-index: 1;
+}
+.lobby-rotulo { font-size: 11px; letter-spacing: .3em; color: var(--dourado-claro); opacity: .8; }
+.lobby-codigo {
+  font-family: 'Cinzel', Georgia, serif; font-size: 44px; font-weight: 700; letter-spacing: .14em;
+  color: var(--dourado-claro); text-shadow: 0 2px 12px #000;
+}
+.lobby-pilha { position: relative; width: 34px; height: 48px; margin: 8px auto 0; }
+.lobby-pilha .carta-pilha { border-radius: 5px; }
+
+#lobby-assentos { position: absolute; inset: 0; }
+.assento {
+  position: absolute; transform: translate(-50%, -50%); z-index: 2;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+}
+.avatar.medio { width: 48px; height: 48px; font-size: 26px; border-width: 3px; }
+.assento.eu .avatar { box-shadow: 0 0 0 3px #f1d77a, 0 2px 8px #000a; }
+.assento-nome {
+  max-width: 92px; padding: 1px 8px; border-radius: 10px; text-align: center; font-size: 12px; font-weight: 700;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(18, 6, 10, .85);
+}
+.assento.vazio { opacity: .45; }
+.avatar-vago {
+  display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%;
+  border: 2px dashed rgba(212, 175, 55, .6); font-size: 22px; color: rgba(212, 175, 55, .8);
+}
+
+/* ----- lobby: escolha do tema ----- */
+#tema-box {
+  max-width: 420px; margin: 12px auto; padding: 10px 12px; border-radius: 12px; text-align: left;
+  background: rgba(18, 6, 10, .7); border: 1px solid #d4af3733;
+}
+.tema-titulo { font-family: 'Cinzel', Georgia, serif; color: var(--dourado); margin-bottom: 6px; }
+#tema-aviso { font-family: 'Lato', system-ui, sans-serif; font-size: 12px; opacity: .7; }
+.tema-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.tema-rotulo { font-size: 13px; opacity: .85; }
+#tela-lobby button.tema-op {
+  display: inline-block; margin: 3px; padding: 0; border: 2px solid rgba(255, 255, 255, .27);
+}
+#tela-lobby button.tema-op:disabled { cursor: default; }
+#tela-lobby button.tapete-op { width: 30px; height: 30px; border-radius: 50%; }
+#tela-lobby button.verso-op { width: 34px; height: 48px; border-radius: 6px; overflow: hidden; background: transparent; }
+#tela-lobby button.tema-op.sel {
+  border-color: var(--dourado-claro); box-shadow: 0 0 0 2px var(--dourado), 0 0 12px rgba(241, 215, 122, .55);
+}
+
+/* ----- carta de consulta: peças que só aparecem no celular ----- */
+#btn-ref, #ref-fechar, .ref-dica { display: none; }
+
+/* ----- quem prefere menos movimento ----- */
+@media (prefers-reduced-motion: reduce) {
+  .deco { animation: none; }
+}
+
+/* =============== Celular (até 700 px) =============== */
+@media (max-width: 700px) {
+  /* início */
+  .hero { padding-top: 104px; }
+  .hero h1 { font-size: 2.8rem; }
+  .deco { width: 60px; height: 84px; left: -30px; }
+
+  /* lobby */
+  #lobby-mesa { height: 340px; }
+  .avatar.medio, .avatar-vago { width: 38px; height: 38px; font-size: 20px; }
+  .assento-nome { font-size: 11px; max-width: 70px; }
+  .lobby-codigo { font-size: 34px; }
+
+  /* mesa em colunas: adversários em cima, baralho no meio, minhas cartas embaixo */
+  #tela-jogo { padding: 12px 12px 20px; }
+  #mesa { height: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 0; }
+  #mesa .tapete { display: none; }
+
+  #mesa .fila-oponentes {
+    order: 1; display: flex; gap: 8px; overflow-x: auto; padding: 16px 6px 10px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  }
+  #mesa .fila-oponentes .jogador {
+    position: relative; flex: 0 0 auto; min-width: 116px; max-width: none;
+    padding: 8px 8px 6px; scroll-snap-align: center;
+  }
+  #mesa .fila-oponentes .nome-txt { max-width: 74px; font-size: 13px; }
+  #mesa .fila-oponentes .avatar { width: 22px; height: 22px; font-size: 13px; }
+  #mesa .fila-oponentes .moedas { min-height: 0; margin: 2px 0 4px; }
+  #mesa .fila-oponentes .moedas .col { display: none; }
+  #mesa .fila-oponentes .pilha-num::before { content: '🪙 '; }
+  #mesa .fila-oponentes .cartas { gap: 5px; margin-top: 2px; }
+  #mesa .fila-oponentes .carta { width: 44px; height: 62px; transform: none; box-shadow: 0 2px 4px #000a; }
+
+  #mesa .centro {
+    order: 2; display: flex; position: static; transform: none;
+    align-items: center; justify-content: center; gap: 10px;
+  }
+  #mesa .centro .pilha-baralho { width: 26px; height: 36px; margin: 0; }
+  #mesa .centro .centro-num { font-size: 20px; }
+  #mesa .centro .centro-titulo { font-size: 12px; }
+
+  #mesa .minha-area { order: 3; display: flex; justify-content: center; padding-top: 14px; }
+  #mesa .minha-area:empty { display: none; }
+  #mesa .minha-area .jogador { position: relative; flex: 1 1 auto; width: 100%; max-width: 380px; }
+  #mesa .jogador.eu .cartas { gap: 12px; }
+  #mesa .jogador.eu .carta { width: 100px; height: 140px; transform: none; }
+
+  /* barra de cima e cronômetro */
+  #barra { flex-wrap: wrap; gap: 4px; padding-right: 96px; font-size: 13px; }
+  #barra .mini { padding: 4px 8px; font-size: 12px; }
+  #btn-ref { display: inline-block; }
+  #cronometro { position: sticky; top: 0; z-index: 25; }
+
+  /* botões de ação fixos no rodapé */
+  #acoes {
+    position: sticky; bottom: 0; z-index: 30; margin: 10px -12px 0;
+    border-radius: 16px 16px 0 0; max-height: 48vh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 -8px 24px #000c;
+  }
+  #acoes .info { font-size: 15px; margin-bottom: 8px; }
+  #acoes button.acoes-alca {
+    display: block; width: auto; margin: 0 auto 6px; padding: 2px 14px; font-size: 12px;
+    background: #1c0910; border-color: rgba(212, 175, 55, .4);
+  }
+  #acoes.recolhido > :not(.acoes-alca):not(.info) { display: none; }
+  #acoes button.acao-btn { padding: 8px 10px; }
+
+  /* carta de consulta: botão 📖 que abre em tela cheia */
+  #ref-carta {
+    display: none; inset: 0; width: auto; aspect-ratio: auto; padding: 14px;
+    z-index: 140; cursor: default; background: rgba(10, 3, 6, .95);
+  }
+  #ref-carta.aberta {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  }
+  #ref-carta .ref-inner {
+    flex: 0 0 auto; height: auto; aspect-ratio: 5 / 7;
+    width: min(92vw, calc((100vh - 130px) * 5 / 7));
+  }
+  #ref-carta.aberta #ref-fechar { display: block; margin: 0; }
+  #ref-carta.aberta .ref-dica { display: block; font-size: 13px; opacity: .8; }
+}

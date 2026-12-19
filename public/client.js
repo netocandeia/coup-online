@@ -103,10 +103,25 @@ const GRUPOS = [
   { titulo: 'Ações de personagens', tipos: ['taxas', 'assassinar', 'extorquir', 'trocar', 'trocar_inq', 'examinar'] },
 ];
 
+// temas da mesa (o anfitrião escolhe no lobby)
+const TAPETES = [
+  { id: 'vinho', nome: 'Vinho', cor: '#6a2034' },
+  { id: 'verde', nome: 'Verde', cor: '#2f7a4f' },
+  { id: 'azul', nome: 'Azul', cor: '#2c5aa0' },
+  { id: 'roxo', nome: 'Roxo', cor: '#5b2f9a' },
+];
+const VERSOS = [
+  { id: 'classico', nome: 'Clássico' },
+  { id: 'ouro', nome: 'Ouro' },
+  { id: 'esmeralda', nome: 'Esmeralda' },
+  { id: 'safira', nome: 'Safira' },
+];
+
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
 const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
 const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
 const REDUZIR_MOVIMENTO = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+const TELA_PEQUENA = window.matchMedia ? window.matchMedia('(max-width: 700px)') : { matches: false };
 
 const $ = (id) => document.getElementById(id);
 
@@ -115,6 +130,43 @@ function el(tag, cls, txt) {
   if (cls) e.className = cls;
   if (txt !== undefined) e.textContent = txt;
   return e;
+}
+
+// ================= tema =================
+let temaAtual = { tapete: 'vinho', verso: 'classico' };
+
+function aplicarTema(t) {
+  const novo = t || temaAtual;
+  temaAtual = { tapete: novo.tapete || 'vinho', verso: novo.verso || 'classico' };
+  document.body.dataset.tapete = temaAtual.tapete;
+  document.body.dataset.verso = temaAtual.verso;
+}
+aplicarTema();
+
+function renderTemaBox(souHost) {
+  const tp = $('tema-tapetes');
+  tp.innerHTML = '';
+  TAPETES.forEach((t) => {
+    const b = el('button', 'tema-op tapete-op' + (t.id === temaAtual.tapete ? ' sel' : ''));
+    b.style.background = t.cor;
+    b.title = t.nome;
+    b.disabled = !souHost;
+    b.onclick = () => socket.emit('tema', { tapete: t.id });
+    tp.appendChild(b);
+  });
+
+  const tv = $('tema-versos');
+  tv.innerHTML = '';
+  VERSOS.forEach((v) => {
+    const b = el('button', 'tema-op verso-op' + (v.id === temaAtual.verso ? ' sel' : ''));
+    b.appendChild(el('span', 'verso-prev v-' + v.id));
+    b.title = v.nome;
+    b.disabled = !souHost;
+    b.onclick = () => socket.emit('tema', { verso: v.id });
+    tv.appendChild(b);
+  });
+
+  $('tema-aviso').textContent = souHost ? '' : '(só o anfitrião escolhe)';
 }
 
 // ================= avatar =================
@@ -181,6 +233,7 @@ let turnoAnterior = null;
 let acaoEmCurso = null; // ação escolhida, ainda sem enviar: { tipo, etapa, alvo, palpite }
 let autoPassar = lerLocal('coup_autopassar') === '1';
 let autoPassouChave = '';
+let acoesRecolhidas = false; // painel de ações recolhido (celular)
 
 function resetarEstado() {
   moedasAnteriores = {};
@@ -195,6 +248,7 @@ function resetarEstado() {
   mesaChave = '';
   acaoEmCurso = null;
   autoPassouChave = '';
+  acoesRecolhidas = false;
   $('vitoria').classList.add('hidden');
   piscar(false);
 }
@@ -298,17 +352,44 @@ socket.on('disconnect', () => $('conexao').classList.remove('hidden'));
 socket.on('erro', toast);
 socket.on('aviso', toast);
 socket.on('connect_error', (e) => toast('Erro de conexão: ' + e.message));
-socket.on('sem_sala', () => { resetarEstado(); mostrar('tela-inicio'); });
-socket.on('sala_encerrada', () => { resetarEstado(); mostrar('tela-inicio'); toast('A sala foi encerrada.'); });
+socket.on('sem_sala', () => {
+  resetarEstado();
+  aplicarTema({ tapete: 'vinho', verso: 'classico' });
+  mostrar('tela-inicio');
+});
+socket.on('sala_encerrada', () => {
+  resetarEstado();
+  aplicarTema({ tapete: 'vinho', verso: 'classico' });
+  mostrar('tela-inicio');
+  toast('A sala foi encerrada.');
+});
 
 // ================= carta de consulta =================
-$('ref-carta').onclick = () => $('ref-carta').classList.toggle('virada');
+// No computador: clicar vira a carta. No celular: abre em tela cheia pelo botão 📖.
+$('ref-carta').onclick = (e) => {
+  if (!TELA_PEQUENA.matches) {
+    $('ref-carta').classList.toggle('virada');
+    return;
+  }
+  if (e.target.closest('.ref-inner')) $('ref-carta').classList.toggle('virada');
+  else $('ref-carta').classList.remove('aberta'); // toque fora da carta fecha
+};
+$('btn-ref').onclick = () => $('ref-carta').classList.add('aberta');
+$('ref-fechar').onclick = (e) => {
+  e.stopPropagation();
+  $('ref-carta').classList.remove('aberta');
+};
 
 // ================= como jogar =================
 $('btn-ajuda').onclick = () => $('ajuda').classList.remove('hidden');
 $('ajuda-fechar').onclick = () => $('ajuda').classList.add('hidden');
 $('ajuda').onclick = (e) => { if (e.target === $('ajuda')) $('ajuda').classList.add('hidden'); };
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('ajuda').classList.add('hidden'); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    $('ajuda').classList.add('hidden');
+    $('ref-carta').classList.remove('aberta');
+  }
+});
 
 // ================= link de convite =================
 function salaDoLink() {
@@ -436,26 +517,50 @@ function renderPlacar(cont, placar, partidas) {
   });
 }
 
+// jogadores sentados ao redor da mesa do lobby (você sempre embaixo)
+function renderAssentos(d) {
+  const cont = $('lobby-assentos');
+  cont.innerHTML = '';
+  const total = Math.max(6, d.players.length);
+  const meuIdx = Math.max(0, d.players.findIndex((p) => p.id === meuId));
+  const ordem = d.players.slice(meuIdx).concat(d.players.slice(0, meuIdx));
+
+  for (let k = 0; k < total; k++) {
+    const p = ordem[k];
+    const ang = Math.PI / 2 + (k * 2 * Math.PI) / total;
+    const a = el('div', 'assento' + (p ? '' : ' vazio') + (p && p.id === meuId ? ' eu' : ''));
+    a.style.left = 50 + 41 * Math.cos(ang) + '%';
+    a.style.top = 50 + 40 * Math.sin(ang) + '%';
+    if (p) {
+      a.appendChild(avatarEl(p.avatar, 'medio'));
+      a.appendChild(
+        el(
+          'div',
+          'assento-nome',
+          p.name + (p.id === d.host ? ' 👑' : '') + (p.online === false ? ' 📴' : '') + (p.id === meuId ? ' (você)' : '')
+        )
+      );
+    } else {
+      a.appendChild(el('div', 'avatar-vago', '+'));
+      a.appendChild(el('div', 'assento-nome', 'Vazio'));
+    }
+    cont.appendChild(a);
+  }
+}
+
 socket.on('lobby', (d) => {
   salaAtual = d.code;
   meuId = d.meuId;
   souEspectador = false;
   chatMsgs = d.chat || [];
   resetarEstado();
+  aplicarTema(d.tema);
   mostrar('tela-lobby');
   $('lobby-codigo').textContent = d.code;
-  const ul = $('lobby-lista');
-  ul.innerHTML = '';
-  d.players.forEach((p) => {
-    const li = el('li');
-    li.appendChild(avatarEl(p.avatar));
-    li.appendChild(
-      document.createTextNode(p.name + (p.id === d.host ? ' 👑' : '') + (p.online === false ? ' 📴' : '') + (p.id === meuId ? ' (você)' : ''))
-    );
-    ul.appendChild(li);
-  });
-  renderPlacar($('lobby-placar'), d.placar, d.partidas);
+  renderAssentos(d);
   const souHost = d.host === meuId;
+  renderTemaBox(souHost);
+  renderPlacar($('lobby-placar'), d.placar, d.partidas);
   $('btn-iniciar').classList.toggle('hidden', !souHost);
   $('lobby-aviso').textContent = souHost ? 'Mínimo de 2 jogadores.' : 'Aguardando o anfitrião iniciar...';
 });
@@ -549,7 +654,8 @@ function atualizarCarta(e, c, minha) {
     img.setAttribute('src', src);
   }
   img.alt = c.char ? NOMES[c.char] : 'Carta oculta';
-  e.style.background = c.char ? COR[c.char] : '#3b3f55';
+  e.style.background = c.char ? COR[c.char] : ''; // o verso usa o tema escolhido (CSS)
+  e.classList.toggle('verso', !c.char);
   e.querySelector('.carta-texto').textContent = c.char ? NOMES[c.char] : '?';
   e.querySelector('.nome-carta').textContent = c.char ? NOMES[c.char] : '';
   e.classList.toggle('revelada', !!c.revealed);
@@ -645,12 +751,17 @@ function aoClicarJogador(id) {
 }
 
 // Monta a estrutura da mesa. Só roda quando muda quem está jogando.
+// Os adversários ficam em um grupo e você em outro (no celular, cada grupo vai para um lado da tela).
 function montarMesa(s, chave) {
   const mesa = $('mesa');
   mesa.innerHTML = '';
   jogadoresEl = {};
   mesa.appendChild(el('div', 'tapete'));
   mesa.appendChild(criarCentro());
+  const fila = el('div', 'fila-oponentes');
+  const minha = el('div', 'minha-area');
+  mesa.appendChild(fila);
+  mesa.appendChild(minha);
 
   const n = s.players.length;
   const meuIdx = Math.max(0, s.players.findIndex((p) => p.id === meuId));
@@ -676,7 +787,7 @@ function montarMesa(s, chave) {
     box.appendChild(cartas);
     box.appendChild(el('div', 'carimbo-exilado', 'EXILADO'));
 
-    mesa.appendChild(box);
+    (p.id === meuId ? minha : fila).appendChild(box);
     jogadoresEl[p.id] = box;
   });
   mesaChave = chave;
@@ -742,7 +853,7 @@ function marcarAlvos(s) {
 // ================= animações =================
 function centroDe(e) {
   let r = e.getBoundingClientRect();
-  if (!r.width && !r.height) r = $('mesa').getBoundingClientRect(); // elemento escondido (layout em grade)
+  if (!r.width && !r.height) r = $('mesa').getBoundingClientRect(); // elemento escondido
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
@@ -1239,7 +1350,7 @@ function painelAcaoEmCurso(s, painel, info) {
   const def = ACAO_INFO[a.tipo];
 
   if (a.etapa === 'alvo') {
-    info.textContent = def.nome + ': clique no jogador alvo na mesa';
+    info.textContent = def.nome + ': ' + (TELA_PEQUENA.matches ? 'toque no jogador alvo' : 'clique no jogador alvo na mesa');
     const lista = el('div', 'alvo-lista');
     s.players
       .filter((p) => p.alive && p.id !== meuId)
@@ -1338,6 +1449,7 @@ function renderJogo(d) {
   meuId = d.meuId;
   souEspectador = !!d.souEspectador;
   chatMsgs = d.chat || chatMsgs;
+  aplicarTema(d.tema);
   const s = d.jogo;
   mostrar('tela-jogo');
   const eu = s.players.find((p) => p.id === meuId);
@@ -1345,6 +1457,10 @@ function renderJogo(d) {
   // se não é mais a minha vez, descarta a ação que eu estava montando
   const minhaVez = s.phase === 'turn' && s.turn === meuId && !!eu && eu.alive;
   if (!minhaVez) acaoEmCurso = null;
+
+  // quando chega a hora de decidir, o painel de ações reabre (celular)
+  const agir = precisaAgir(s);
+  if (agir && !agiaAntes) acoesRecolhidas = false;
 
   // nova partida (revanche): zera o que era da partida anterior
   if (faseAnterior === 'over' && s.phase !== 'over') {
@@ -1381,6 +1497,15 @@ function renderJogo(d) {
   const painel = $('acoes');
   painel.innerHTML = '';
   painel.classList.toggle('sua-vez', minhaVez);
+  painel.classList.toggle('recolhido', acoesRecolhidas);
+
+  const alca = el('button', 'acoes-alca', acoesRecolhidas ? '▴ Mostrar ações' : '▾ Recolher');
+  alca.onclick = () => {
+    acoesRecolhidas = !acoesRecolhidas;
+    if (ultimo) renderJogo(ultimo);
+  };
+  painel.appendChild(alca);
+
   const info = el('div', 'info');
   painel.appendChild(info);
 
@@ -1551,7 +1676,6 @@ function renderJogo(d) {
   faseAnterior = s.phase;
 
   // ----- aviso de que é a sua vez -----
-  const agir = precisaAgir(s);
   if (agir && !agiaAntes) {
     som('vez');
     if (document.hidden) piscar(true, s.phase === 'turn' ? '🔔 Sua vez!' : '🔔 Sua resposta!');
