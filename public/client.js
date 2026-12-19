@@ -57,8 +57,52 @@ const NOME_ACAO = {
   trocar_inq: 'Comprar 1 carta',
   examinar: 'Examinar carta',
 };
-const CUSTO = { golpe: 7, assassinar: 3 };
-const COM_ALVO = ['golpe', 'assassinar', 'extorquir', 'examinar'];
+
+// dados dos botões de ação: ícone, textos, custo/ganho, se precisa de alvo e o personagem
+const ACAO_INFO = {
+  renda: {
+    icone: '🪙', nome: 'Renda', sub: 'Pega 1 moeda', ganho: '+1',
+    efeito: 'Pega 1 moeda do tesouro. Ninguém pode bloquear nem contestar.',
+  },
+  ajuda_externa: {
+    icone: '💰', nome: 'Ajuda Externa', sub: 'Pega 2 moedas', ganho: '+2',
+    efeito: 'Pega 2 moedas. Qualquer jogador pode bloquear dizendo ter o Duque.',
+  },
+  golpe: {
+    icone: '💥', nome: 'Golpe de Estado', sub: 'Elimina uma influência', custo: 7, alvo: true,
+    efeito:
+      'Paga 7 moedas, escolhe um jogador e tenta adivinhar um personagem dele. Acertou: ele perde uma carta desse personagem. Errou: ele revela uma carta e a troca por outra do baralho. Não pode ser bloqueado nem contestado.',
+  },
+  taxas: {
+    char: 'duque', icone: '👑', nome: 'Taxas', sub: 'Diz ter o Duque', ganho: '+3',
+    efeito: 'Pega 3 moedas. Você diz ter o Duque e pode ser contestado.',
+  },
+  assassinar: {
+    char: 'assassino', icone: '🗡️', nome: 'Assassinar', sub: 'Diz ter o Assassino', custo: 3, alvo: true,
+    efeito: 'Paga 3 moedas para eliminar 1 influência de um jogador. A Condessa pode bloquear. Você diz ter o Assassino.',
+  },
+  extorquir: {
+    char: 'capitao', icone: '⚓', nome: 'Extorquir', sub: 'Diz ter o Capitão', ganho: '+2', alvo: true,
+    efeito: 'Rouba 2 moedas de um jogador. O Capitão ou o Embaixador podem bloquear. Você diz ter o Capitão.',
+  },
+  trocar: {
+    char: 'embaixador', icone: '🔄', nome: 'Trocar cartas', sub: 'Diz ter o Embaixador',
+    efeito: 'Compra 2 cartas do baralho, escolhe quais manter e devolve o resto. Você diz ter o Embaixador.',
+  },
+  trocar_inq: {
+    char: 'inquisidor', icone: '🃏', nome: 'Comprar 1 carta', sub: 'Diz ter o Inquisidor',
+    efeito: 'Compra 1 carta do baralho e escolhe quais manter. Você diz ter o Inquisidor.',
+  },
+  examinar: {
+    char: 'inquisidor', icone: '👁️', nome: 'Examinar carta', sub: 'Diz ter o Inquisidor', alvo: true,
+    efeito: 'Olha 1 carta de um jogador e pode forçá-lo a trocá-la por outra do baralho. Você diz ter o Inquisidor.',
+  },
+};
+const GRUPOS = [
+  { titulo: 'Ações gerais', tipos: ['renda', 'ajuda_externa', 'golpe'] },
+  { titulo: 'Ações de personagens', tipos: ['taxas', 'assassinar', 'extorquir', 'trocar', 'trocar_inq', 'examinar'] },
+];
+
 const REACOES = ['😈', '🤔', '😱', '😂', '👏', '😡', '🤫', '👑'];
 const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅', '🐻', '🐸', '🐱', '🦄'];
 const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
@@ -118,7 +162,7 @@ function montarSeletorAvatar() {
 montarSeletorAvatar();
 
 // ================= estado local =================
-let ultimo = null; // último estado recebido (usado pelo botão Cancelar)
+let ultimo = null; // último estado recebido (usado pelos botões de cancelar)
 let salaAtual = null;
 let moedasAnteriores = {};
 let logSeqAnterior = null;
@@ -134,6 +178,9 @@ let anuncioChave = '';
 let jogadoresEl = {}; // id do jogador -> elemento da mesa
 let mesaChave = ''; // identifica quem está na mesa (para saber se precisa remontar)
 let turnoAnterior = null;
+let acaoEmCurso = null; // ação escolhida, ainda sem enviar: { tipo, etapa, alvo, palpite }
+let autoPassar = lerLocal('coup_autopassar') === '1';
+let autoPassouChave = '';
 
 function resetarEstado() {
   moedasAnteriores = {};
@@ -146,6 +193,8 @@ function resetarEstado() {
   filaDestaque.length = 0;
   turnoAnterior = null;
   mesaChave = '';
+  acaoEmCurso = null;
+  autoPassouChave = '';
   $('vitoria').classList.add('hidden');
   piscar(false);
 }
@@ -321,6 +370,42 @@ if (navigator.share) {
       .share({ title: 'Coup Online', text: 'Vem jogar Coup comigo! Sala ' + salaAtual, url: linkDaSala(salaAtual) })
       .catch(() => {});
   };
+}
+
+// ================= passar automaticamente =================
+const btnAuto = el('button', 'mini');
+btnAuto.id = 'btn-autopassar';
+btnAuto.title = 'Deixar passar automaticamente quando a ação não for com você (você não é o alvo)';
+function atualizarBotaoAuto() {
+  btnAuto.textContent = '⏭️ Passar auto: ' + (autoPassar ? 'ON' : 'OFF');
+  btnAuto.classList.toggle('ligado', autoPassar);
+}
+btnAuto.onclick = () => {
+  autoPassar = !autoPassar;
+  gravarLocal('coup_autopassar', autoPassar ? '1' : '0');
+  atualizarBotaoAuto();
+  toast(autoPassar ? '⏭️ Passar automático LIGADO: você só responde quando a ação for contra você.' : '⏭️ Passar automático desligado.');
+  if (ultimo) verificarAutoPasse(ultimo.jogo);
+};
+atualizarBotaoAuto();
+$('btn-convidar').parentNode.insertBefore(btnAuto, $('btn-convidar'));
+
+function chaveReacao(s) {
+  const pd = s.pending;
+  return pd ? [pd.actor, pd.type, pd.stage, s.logSeq].join('|') : '';
+}
+
+function verificarAutoPasse(s) {
+  if (!autoPassar || souEspectador || !s.myReact || !s.pending) return;
+  const pd = s.pending;
+  if (pd.actor === meuId || pd.target === meuId) return; // a ação é com você: responda normalmente
+  const chave = chaveReacao(s);
+  if (autoPassouChave === chave) return;
+  autoPassouChave = chave;
+  setTimeout(() => {
+    // só passa se a situação ainda for a mesma
+    if (ultimo && chaveReacao(ultimo.jogo) === chave && ultimo.jogo.myReact) socket.emit('passar');
+  }, 700);
 }
 
 // ================= início e lobby =================
@@ -550,6 +635,15 @@ function atualizarMoedas(box, n) {
   }
 }
 
+// Clique em um jogador na mesa (usado para escolher o alvo de uma ação)
+function aoClicarJogador(id) {
+  const a = acaoEmCurso;
+  if (!a || a.etapa !== 'alvo' || !ultimo) return;
+  const p = ultimo.jogo.players.find((x) => x.id === id);
+  if (!p || !p.alive || id === meuId) return;
+  escolheuAlvo(id);
+}
+
 // Monta a estrutura da mesa. Só roda quando muda quem está jogando.
 function montarMesa(s, chave) {
   const mesa = $('mesa');
@@ -568,6 +662,7 @@ function montarMesa(s, chave) {
     box.dataset.id = p.id;
     box.style.left = 50 + 40 * Math.cos(ang) + '%';
     box.style.top = 50 + 34 * Math.sin(ang) + '%';
+    box.onclick = () => aoClicarJogador(p.id);
 
     box.appendChild(el('div', 'selo-vez', 'VEZ'));
     const linhaNome = el('div', 'nome');
@@ -628,6 +723,20 @@ function atualizarMesa(s) {
     });
   });
   return algumVirou;
+}
+
+// Destaca na mesa quem pode ser alvo (ou o alvo já escolhido)
+function marcarAlvos(s) {
+  const a = acaoEmCurso;
+  s.players.forEach((p) => {
+    const box = jogadoresEl[p.id];
+    if (!box) return;
+    const valido = !!a && p.alive && p.id !== meuId;
+    const escolhendo = !!a && a.etapa === 'alvo';
+    box.classList.toggle('alvo-possivel', escolhendo && valido);
+    box.classList.toggle('alvo-escolhido', !!a && !escolhendo && a.alvo === p.id);
+    box.classList.toggle('alvo-fora', !!a && !(escolhendo ? valido : a.alvo === p.id));
+  });
 }
 
 // ================= animações =================
@@ -989,6 +1098,203 @@ function renderVitoria(d, s) {
   botoesFimDeJogo(d, b, true);
 }
 
+// ================= dica ao tocar e segurar =================
+let dicaEl = null;
+
+function mostrarDica(alvo, texto) {
+  if (!dicaEl) {
+    dicaEl = el('div');
+    dicaEl.id = 'dica';
+    document.body.appendChild(dicaEl);
+  }
+  dicaEl.textContent = texto;
+  dicaEl.classList.add('ativa');
+  const largura = Math.min(300, window.innerWidth - 20);
+  dicaEl.style.width = largura + 'px';
+  const r = alvo.getBoundingClientRect();
+  let left = r.left + r.width / 2 - largura / 2;
+  left = Math.max(10, Math.min(left, window.innerWidth - largura - 10));
+  dicaEl.style.left = left + 'px';
+  const h = dicaEl.offsetHeight;
+  let top = r.top - h - 10;
+  if (top < 10) top = r.bottom + 10;
+  dicaEl.style.top = top + 'px';
+}
+
+function esconderDica() {
+  if (dicaEl) dicaEl.classList.remove('ativa');
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest || !e.target.closest('.acao-btn')) esconderDica();
+});
+
+function adicionarDica(btn, texto) {
+  btn.title = texto; // no computador, aparece ao passar o mouse
+  let timer = null;
+  btn.addEventListener('pointerdown', () => {
+    btn._longo = false;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      btn._longo = true;
+      mostrarDica(btn, texto);
+    }, 450);
+  });
+  btn.addEventListener('pointerup', () => {
+    clearTimeout(timer);
+    if (btn._longo) setTimeout(esconderDica, 2200);
+  });
+  btn.addEventListener('pointerleave', () => clearTimeout(timer));
+  btn.addEventListener('pointercancel', () => clearTimeout(timer));
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ================= ações do turno =================
+function enviarAcao(payload) {
+  acaoEmCurso = null;
+  $('acoes').querySelectorAll('button').forEach((b) => {
+    b.disabled = true;
+    b.classList.add('enviando');
+  });
+  socket.emit('acao', payload);
+}
+
+function emitirAcaoEscolhida() {
+  const a = acaoEmCurso;
+  if (!a) return;
+  const payload = { type: a.tipo };
+  if (a.alvo) payload.target = a.alvo;
+  if (a.palpite) payload.guess = a.palpite;
+  enviarAcao(payload);
+}
+
+function escolheuAlvo(id) {
+  const a = acaoEmCurso;
+  if (!a) return;
+  a.alvo = id;
+  if (a.tipo === 'golpe') a.etapa = 'palpite';
+  else if (a.tipo === 'assassinar') a.etapa = 'confirmar';
+  else {
+    emitirAcaoEscolhida(); // Extorquir e Examinar saem direto
+    return;
+  }
+  if (ultimo) renderJogo(ultimo);
+}
+
+function botaoDeAcao(tipo, eu) {
+  const def = ACAO_INFO[tipo];
+  const custo = def.custo || 0;
+  let motivo = '';
+  if (eu.coins >= 10 && tipo !== 'golpe') motivo = 'Com 10 moedas o Golpe é obrigatório';
+  else if (eu.coins < custo) motivo = 'Faltam ' + (custo - eu.coins) + (custo - eu.coins > 1 ? ' moedas' : ' moeda');
+
+  const b = el(
+    'button',
+    'acao-btn' + (motivo ? ' bloqueado' : '') + (tipo === 'golpe' && eu.coins >= 10 ? ' obrigatorio' : '')
+  );
+  b.style.setProperty('--cor', def.char ? COR[def.char] : '#d4af37');
+  if (motivo) b.setAttribute('aria-disabled', 'true');
+
+  b.appendChild(el('span', 'acao-ic', def.icone));
+  const corpo = el('span', 'acao-corpo');
+  corpo.appendChild(el('span', 'acao-nome', def.nome));
+  corpo.appendChild(el('span', 'acao-sub', motivo || def.sub));
+  b.appendChild(corpo);
+  if (custo) b.appendChild(el('span', 'acao-badge custo', '-' + custo + ' 🪙'));
+  else if (def.ganho) b.appendChild(el('span', 'acao-badge ganho', def.ganho + ' 🪙'));
+
+  adicionarDica(b, def.efeito);
+  b.onclick = () => {
+    if (b._longo) {
+      b._longo = false; // era um toque longo (dica), não um clique
+      return;
+    }
+    esconderDica();
+    if (motivo) {
+      toast(motivo);
+      return;
+    }
+    if (def.alvo) {
+      acaoEmCurso = { tipo, etapa: 'alvo', alvo: null, palpite: null };
+      if (ultimo) renderJogo(ultimo);
+    } else {
+      enviarAcao({ type: tipo });
+    }
+  };
+  return b;
+}
+
+function painelDeAcoes(s, eu, painel, info) {
+  info.textContent =
+    eu.coins >= 10 ? 'Você tem 10 moedas: o Golpe de Estado é obrigatório!' : 'Sua vez! Escolha uma ação:';
+  GRUPOS.forEach((g) => {
+    painel.appendChild(el('div', 'acoes-grupo-titulo', g.titulo));
+    const grade = el('div', 'acoes-grade');
+    g.tipos.forEach((tipo) => grade.appendChild(botaoDeAcao(tipo, eu)));
+    painel.appendChild(grade);
+  });
+}
+
+function painelAcaoEmCurso(s, painel, info) {
+  const a = acaoEmCurso;
+  const def = ACAO_INFO[a.tipo];
+
+  if (a.etapa === 'alvo') {
+    info.textContent = def.nome + ': clique no jogador alvo na mesa';
+    const lista = el('div', 'alvo-lista');
+    s.players
+      .filter((p) => p.alive && p.id !== meuId)
+      .forEach((p) => {
+        const b = el('button', 'alvo-btn');
+        b.appendChild(avatarEl(p.avatar));
+        b.appendChild(document.createTextNode(' ' + p.name));
+        b.onclick = () => escolheuAlvo(p.id);
+        lista.appendChild(b);
+      });
+    painel.appendChild(lista);
+  } else if (a.etapa === 'palpite') {
+    info.textContent = 'Que personagem você acha que ' + nomeDe(s, a.alvo) + ' tem?';
+    const grade = el('div', 'palpite-grade');
+    Object.keys(NOMES).forEach((ch) => {
+      const b = el('button', 'palpite-btn');
+      b.style.setProperty('--cor', COR[ch]);
+      const mini = el('span', 'palpite-carta');
+      const img = el('img');
+      img.src = 'img/' + ch + '.png';
+      img.alt = '';
+      img.onerror = () => img.remove();
+      mini.appendChild(img);
+      b.appendChild(mini);
+      b.appendChild(el('span', '', NOMES[ch]));
+      b.onclick = () => {
+        a.palpite = ch;
+        a.etapa = 'confirmar';
+        if (ultimo) renderJogo(ultimo);
+      };
+      grade.appendChild(b);
+    });
+    painel.appendChild(grade);
+  } else {
+    const alvoNome = nomeDe(s, a.alvo);
+    info.textContent =
+      a.tipo === 'golpe'
+        ? 'Golpe de Estado em ' + alvoNome + ', apostando que ele tem ' + NOMES[a.palpite] + '? Custa 7 moedas, gastas mesmo se você errar.'
+        : 'Assassinar ' + alvoNome + '? Custa 3 moedas, que são gastas mesmo se a ação for contestada ou bloqueada.';
+    const ok = el('button', 'perigo', '✅ Confirmar');
+    ok.onclick = () => {
+      ok.disabled = true;
+      emitirAcaoEscolhida();
+    };
+    painel.appendChild(ok);
+  }
+
+  const cancelar = el('button', 'neutro', '↩️ Cancelar');
+  cancelar.onclick = () => {
+    acaoEmCurso = null;
+    if (ultimo) renderJogo(ultimo);
+  };
+  painel.appendChild(cancelar);
+}
+
 // ================= jogo =================
 socket.on('state', (d) => {
   d.recebidoEm = Date.now();
@@ -1036,6 +1342,10 @@ function renderJogo(d) {
   mostrar('tela-jogo');
   const eu = s.players.find((p) => p.id === meuId);
 
+  // se não é mais a minha vez, descarta a ação que eu estava montando
+  const minhaVez = s.phase === 'turn' && s.turn === meuId && !!eu && eu.alive;
+  if (!minhaVez) acaoEmCurso = null;
+
   // nova partida (revanche): zera o que era da partida anterior
   if (faseAnterior === 'over' && s.phase !== 'over') {
     moedasAnteriores = {};
@@ -1055,6 +1365,7 @@ function renderJogo(d) {
 
   // ----- mesa (atualizada no lugar, sem redesenhar tudo) -----
   const algumVirou = atualizarMesa(s);
+  marcarAlvos(s);
   animarTurno(s);
 
   // ----- mudanças de moedas -----
@@ -1069,7 +1380,7 @@ function renderJogo(d) {
   // ----- painel de ações -----
   const painel = $('acoes');
   painel.innerHTML = '';
-  painel.classList.toggle('sua-vez', s.phase === 'turn' && s.turn === meuId && !!eu && eu.alive);
+  painel.classList.toggle('sua-vez', minhaVez);
   const info = el('div', 'info');
   painel.appendChild(info);
 
@@ -1183,14 +1494,9 @@ function renderJogo(d) {
       painel.appendChild(el('div', '', souEspectador ? 'Os jogadores estão decidindo...' : 'Aguardando os outros jogadores...'));
     }
   } else if (s.phase === 'turn') {
-    if (s.turn === meuId && eu && eu.alive) {
-      info.textContent = eu.coins >= 10 ? 'Você tem 10 moedas: Golpe de Estado é obrigatório!' : 'Sua vez! Escolha uma ação:';
-      for (const [tipo, rotulo] of Object.entries(ACOES)) {
-        const b = el('button', '', rotulo);
-        b.disabled = (eu.coins >= 10 && tipo !== 'golpe') || eu.coins < (CUSTO[tipo] || 0);
-        b.onclick = () => (COM_ALVO.includes(tipo) ? escolherAlvo(tipo, s, painel) : socket.emit('acao', { type: tipo }));
-        painel.appendChild(b);
-      }
+    if (minhaVez) {
+      if (acaoEmCurso) painelAcaoEmCurso(s, painel, info);
+      else painelDeAcoes(s, eu, painel, info);
     } else {
       info.textContent = 'Vez de ' + nomeDe(s, s.turn) + '...';
     }
@@ -1226,10 +1532,11 @@ function renderJogo(d) {
     $('vitoria').classList.add('hidden');
   }
 
-  // ----- cronômetro, carta revelada e anúncio da ação -----
+  // ----- cronômetro, carta revelada, anúncio da ação e passar automático -----
   atualizarCronometro(s, d.recebidoEm || Date.now());
   processarEventos(s);
   atualizarAnuncio(s);
+  verificarAutoPasse(s);
 
   // ----- sons e animações -----
   if (s.phase === 'over' && faseAnterior && faseAnterior !== 'over') {
@@ -1251,61 +1558,4 @@ function renderJogo(d) {
   }
   if (!agir) piscar(false);
   agiaAntes = agir;
-}
-
-// ================= escolhas de alvo e confirmação =================
-function botaoCancelar(painel) {
-  const c = el('button', 'neutro', 'Cancelar');
-  c.onclick = () => renderJogo(ultimo);
-  painel.appendChild(c);
-}
-
-// Tela de confirmação para ações caras
-function confirmar(painel, texto, aoConfirmar) {
-  painel.innerHTML = '';
-  painel.appendChild(el('div', 'info', texto));
-  const ok = el('button', 'perigo', '✅ Confirmar');
-  ok.onclick = aoConfirmar;
-  const nao = el('button', 'neutro', '↩️ Desfazer');
-  nao.onclick = () => renderJogo(ultimo);
-  painel.appendChild(ok);
-  painel.appendChild(nao);
-}
-
-function escolherAlvo(tipo, s, painel) {
-  painel.innerHTML = '';
-  painel.appendChild(el('div', 'info', ACOES[tipo] + ' — escolha o alvo:'));
-  s.players
-    .filter((p) => p.alive && p.id !== meuId)
-    .forEach((p) => {
-      const b = el('button', '', p.name);
-      b.onclick = () => {
-        if (tipo === 'golpe') escolherPalpite(p, painel);
-        else if (tipo === 'assassinar')
-          confirmar(
-            painel,
-            'Assassinar ' + p.name + '? Custa 3 moedas, que são gastas mesmo se a ação for contestada ou bloqueada.',
-            () => socket.emit('acao', { type: tipo, target: p.id })
-          );
-        else socket.emit('acao', { type: tipo, target: p.id });
-      };
-      painel.appendChild(b);
-    });
-  botaoCancelar(painel);
-}
-
-function escolherPalpite(alvo, painel) {
-  painel.innerHTML = '';
-  painel.appendChild(el('div', 'info', 'Que personagem você acha que ' + alvo.name + ' tem?'));
-  Object.keys(NOMES).forEach((ch) => {
-    const b = el('button', '', NOMES[ch]);
-    b.onclick = () =>
-      confirmar(
-        painel,
-        'Golpe de Estado em ' + alvo.name + ', apostando que ele tem ' + NOMES[ch] + '? Custa 7 moedas, gastas mesmo se você errar.',
-        () => socket.emit('acao', { type: 'golpe', target: alvo.id, guess: ch })
-      );
-    painel.appendChild(b);
-  });
-  botaoCancelar(painel);
 }
