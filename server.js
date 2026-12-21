@@ -4,6 +4,9 @@ const path = require('path');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const { Game } = require('./game');
+const { JOGADAS } = require('./jogadas');
+const { decidir } = require('./bot');
+const tutorial = require('./tutorial');
 
 const app = express();
 const server = http.createServer(app);
@@ -29,9 +32,11 @@ const AVATARES = ['👑', '🦊', '🐺', '🦉', '🐉', '🦁', '🐙', '🦅'
 const CORES = ['#c92a2a', '#e8590c', '#2f9e44', '#1c7ed6', '#7048e8', '#d6336c', '#0ca678', '#868e96'];
 const TAPETES = ['vinho', 'verde', 'azul', 'roxo'];
 const VERSOS = ['classico', 'ouro', 'esmeralda', 'safira'];
+const NOMES_BOT = ['Aurora', 'Bento', 'Celina', 'Davi', 'Elisa', 'Felipe', 'Gabi', 'Heitor', 'Iris', 'Joca'];
 
-// sala: { code, host, players:[], espectadores:[], game, chat:[], placar:{}, partidas, ip, afk, timer... }
+// sala: { code, host, players:[], espectadores:[], game, chat:[], placar:{}, partidas, tema, ip, afk, tutorial, tut, timer... }
 // jogador: { id (público), token (secreto), name, avatar, sid (socket atual), online, timer }
+// bot: igual a um jogador, mas com bot: true, nivel e sem token nem socket
 const salas = {};
 const porToken = {}; // token -> { code }
 const conexoes = new Map(); // ip -> número de conexões abertas
@@ -132,6 +137,89 @@ function contexto(token) {
   return p ? { sala, p } : {};
 }
 
+// ================= bots =================
+function criarBot(sala, nivel) {
+  const usados = sala.players.map((p) => p.name);
+  const livres = NOMES_BOT.filter((n) => !usados.includes('Bot ' + n));
+  const nome = livres.length ? livres[Math.floor(Math.random() * livres.length)] : String(sala.players.length + 1);
+  return {
+    id: novoId(),
+    token: null,
+    name: 'Bot ' + nome,
+    avatar: { emoji: '🤖', cor: CORES[Math.floor(Math.random() * CORES.length)] },
+    sid: null,
+    online: true,
+    timer: null,
+    bot: true,
+    nivel: nivel === 'esperto' ? 'esperto' : 'facil',
+    agendado: '',
+  };
+}
+
+// Se o jogo está esperando por um bot, agenda a jogada dele (com um tempinho para "pensar")
+function agendarBots(sala) {
+  const g = sala.game;
+  if (!g || g.phase === 'over') return;
+  const espera = g.esperando();
+  if (!espera) return;
+  for (const id of espera.ids) {
+    const bot = sala.players.find((p) => p.bot && p.id === id);
+    if (!bot) continue;
+    const chave = espera.chave + '|' + id;
+    if (bot.agendado === chave) continue;
+    bot.agendado = chave;
+    const atraso = sala.tutorial ? 1400 + Math.random() * 900 : 800 + Math.random() * 1300;
+    setTimeout(() => jogarBot(sala, bot, chave), atraso);
+  }
+}
+
+function jogarBot(sala, bot, chave) {
+  if (salas[sala.code] !== sala) return; // a sala já fechou
+  const g = sala.game;
+  if (!g || g.phase === 'over') return;
+  const espera = g.esperando();
+  if (!espera || espera.chave + '|' + bot.id !== chave) return; // a situação mudou: a nova já agenda sozinha
+
+  let ok = false;
+  try {
+    let jogada = null;
+    if (sala.tutorial) jogada = tutorial.decidirBot(sala.tut, g, bot.id);
+    if (!jogada) jogada = decidir(g.view(bot.id), bot.id, bot.nivel);
+    if (jogada && JOGADAS[jogada.evento]) {
+      const erro = JOGADAS[jogada.evento](g, jogada.arg, bot.id);
+      if (!erro) ok = true;
+      else console.error('Jogada recusada do bot', bot.name, jogada.evento, erro);
+    }
+  } catch (e) {
+    console.error('Erro no bot', bot.name, e);
+  }
+  if (!ok) {
+    try {
+      g.autoPlay([bot.id]); // plano B: uma jogada simples e sempre válida
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  transmitir(sala);
+}
+
+// ================= partidas e tutorial =================
+function novaPartida(sala) {
+  sala.afk = {};
+  sala.players.forEach((p) => {
+    if (p.bot) p.agendado = '';
+  });
+  sala.game = new Game(sala.players);
+}
+
+function iniciarTutorial(sala) {
+  const humano = sala.players.find((p) => !p.bot);
+  const bot = sala.players.find((p) => p.bot);
+  novaPartida(sala);
+  sala.tut = { passo: 0, humano: humano.id, bot: bot.id };
+  tutorial.montar(sala.game, humano.id, bot.id);
+}
+
 // ================= placar da sessão =================
 function garantirPlacar(sala) {
   sala.players.forEach((p) => {
@@ -145,7 +233,7 @@ function garantirPlacar(sala) {
 
 function registrarFim(sala) {
   const g = sala.game;
-  if (!g || g.phase !== 'over' || g.registrado) return;
+  if (!g || g.phase !== 'over' || g.registrado || sala.tutorial) return;
   g.registrado = true;
   sala.partidas++;
   if (g.winnerId) {
@@ -170,6 +258,7 @@ function limparTimer(sala) {
 }
 
 function agendarTimer(sala) {
+  if (sala.tutorial) return limparTimer(sala); // o tutorial não tem pressa
   const g = sala.game;
   const espera = g && g.phase !== 'over' ? g.esperando() : null;
   if (!espera) return limparTimer(sala);
@@ -203,7 +292,7 @@ function estouroDeTempo(sala, chave) {
 
 // ================= envio do estado =================
 function enviar(sala, p) {
-  if (!p.online || !p.sid) return;
+  if (!p.online || !p.sid) return; // bots não têm conexão
   const base = {
     code: sala.code,
     host: sala.host,
@@ -211,37 +300,108 @@ function enviar(sala, p) {
     chat: sala.chat,
     espectadores: sala.espectadores.length,
     partidas: sala.partidas,
-    tema: sala.tema,
     placar: placarLista(sala),
+    tema: sala.tema,
   };
   if (sala.game) {
     const jogo = sala.game.view(p.id);
+    const espera = sala.game.phase !== 'over' ? sala.game.esperando() : null;
     jogo.players.forEach((j) => {
       const x = sala.players.find((q) => q.id === j.id);
       j.online = x ? x.online : false;
       j.avatar = x ? x.avatar : null;
+      j.bot = x ? !!x.bot : false;
     });
+    jogo.aguardando = espera ? espera.ids : [];
     jogo.timer =
       sala.timerPrazo && sala.game.phase !== 'over'
         ? { restante: Math.max(0, sala.timerPrazo - Date.now()), total: TURNO_MS, ids: sala.timerIds }
         : null;
-    io.to(p.sid).emit('state', { ...base, souEspectador: !sala.players.includes(p), jogo });
+    io.to(p.sid).emit('state', {
+      ...base,
+      souEspectador: !sala.players.includes(p),
+      jogo,
+      tutorial: !!sala.tutorial,
+      tutor: sala.tutorial ? tutorial.dica(sala.tut, sala.game) : null,
+    });
   } else {
     io.to(p.sid).emit('lobby', {
       ...base,
-      players: sala.players.map((q) => ({ id: q.id, name: q.name, online: q.online, avatar: q.avatar })),
+      players: sala.players.map((q) => ({
+        id: q.id,
+        name: q.name,
+        online: q.online,
+        avatar: q.avatar,
+        bot: !!q.bot,
+        nivel: q.nivel || null,
+      })),
     });
   }
 }
 
 function transmitir(sala) {
+  if (sala.tutorial && sala.game) tutorial.avancar(sala.tut, sala.game);
   garantirPlacar(sala);
   registrarFim(sala);
   agendarTimer(sala);
+  agendarBots(sala);
   [...sala.players, ...sala.espectadores].forEach((p) => enviar(sala, p));
 }
 
-// ================= saída da sala =================
+// ================= salas =================
+function abrirSala(socket, token, ip, d, opcoes) {
+  sairDaSala(token);
+
+  if (Object.keys(salas).length >= MAX_SALAS_TOTAL) {
+    socket.emit('erro', 'O servidor está cheio no momento. Tente de novo mais tarde.');
+    return null;
+  }
+  const minhas = Object.values(salas).filter((s) => s.ip === ip).length;
+  if (minhas >= MAX_SALAS_POR_IP) {
+    socket.emit('erro', 'Você já tem salas abertas demais. Feche alguma antes de criar outra.');
+    return null;
+  }
+  if (!podeCriarSala(ip)) {
+    socket.emit('erro', 'Você criou salas demais em pouco tempo. Espere alguns minutos.');
+    return null;
+  }
+
+  const code = gerarCodigo();
+  const p = {
+    id: novoId(),
+    token,
+    name: limparNome(d.nome),
+    avatar: limparAvatar(d.avatar),
+    sid: socket.id,
+    online: true,
+    timer: null,
+  };
+  const sala = {
+    code,
+    host: p.id,
+    players: [p],
+    espectadores: [],
+    game: null,
+    chat: [],
+    placar: {},
+    partidas: 0,
+    tema: { tapete: 'vinho', verso: 'classico' },
+    ip,
+    afk: {},
+    timer: null,
+    timerChave: null,
+    timerPrazo: null,
+    timerIds: [],
+    tutorial: !!opcoes.tutorial,
+    tut: null,
+  };
+  (opcoes.bots || []).forEach((nivel) => sala.players.push(criarBot(sala, nivel)));
+  salas[code] = sala;
+  porToken[token] = { code };
+  socket.join(code);
+  return sala;
+}
+
 function sairDaSala(token) {
   const reg = porToken[token];
   if (!reg) return;
@@ -265,7 +425,8 @@ function sairDaSala(token) {
   sala.espectadores = sala.espectadores.filter((x) => x !== p);
   if (eraJogador && sala.game) sala.game.forfeit(p.id);
 
-  if (sala.players.length === 0) {
+  const humanos = sala.players.filter((x) => !x.bot);
+  if (humanos.length === 0) {
     limparTimer(sala);
     io.to(sala.code).emit('sala_encerrada');
     sala.espectadores.forEach((e) => {
@@ -275,7 +436,7 @@ function sairDaSala(token) {
     delete salas[sala.code];
     return;
   }
-  if (sala.host === p.id) sala.host = sala.players[0].id;
+  if (sala.host === p.id) sala.host = humanos[0].id;
   transmitir(sala);
 }
 
@@ -330,46 +491,34 @@ io.on('connection', (socket) => {
 
   socket.on('criar_sala', (dados) => {
     const d = dados && typeof dados === 'object' ? dados : { nome: dados };
-    sairDaSala(token);
+    const sala = abrirSala(socket, token, ip, d, {});
+    if (sala) transmitir(sala);
+  });
 
-    if (Object.keys(salas).length >= MAX_SALAS_TOTAL)
-      return socket.emit('erro', 'O servidor está cheio no momento. Tente de novo mais tarde.');
-    const minhas = Object.values(salas).filter((s) => s.ip === ip).length;
-    if (minhas >= MAX_SALAS_POR_IP)
-      return socket.emit('erro', 'Você já tem salas abertas demais. Feche alguma antes de criar outra.');
-    if (!podeCriarSala(ip))
-      return socket.emit('erro', 'Você criou salas demais em pouco tempo. Espere alguns minutos.');
+  // Sala de treino: você + 2 bots iniciantes, esperando no lobby
+  socket.on('treino', (dados) => {
+    const d = dados && typeof dados === 'object' ? dados : {};
+    const sala = abrirSala(socket, token, ip, d, { bots: ['facil', 'facil'] });
+    if (sala) transmitir(sala);
+  });
 
-    const code = gerarCodigo();
-    const p = {
-      id: novoId(),
-      token,
-      name: limparNome(d.nome),
-      avatar: limparAvatar(d.avatar),
-      sid: socket.id,
-      online: true,
-      timer: null,
-    };
-    const sala = {
-      code,
-      host: p.id,
-      players: [p],
-      espectadores: [],
-      game: null,
-      chat: [],
-      placar: {},
-      partidas: 0,
-      tema: { tapete: 'vinho', verso: 'classico' },
-      ip,
-      afk: {},
-      timer: null,
-      timerChave: null,
-      timerPrazo: null,
-      timerIds: [],
-    };
-    salas[code] = sala;
-    porToken[token] = { code };
-    socket.join(code);
+  // Tutorial guiado: você + Professor Bot, começa na hora
+  socket.on('tutorial', (dados) => {
+    const d = dados && typeof dados === 'object' ? dados : {};
+    const sala = abrirSala(socket, token, ip, d, { tutorial: true });
+    if (!sala) return;
+    const professor = criarBot(sala, 'esperto');
+    professor.name = 'Professor Bot';
+    professor.avatar = { emoji: '🎓', cor: '#7048e8' };
+    sala.players.push(professor);
+    iniciarTutorial(sala);
+    transmitir(sala);
+  });
+
+  socket.on('tutorial_reiniciar', () => {
+    const { sala, p } = contexto(token);
+    if (!sala || !p || !sala.tutorial || sala.host !== p.id) return;
+    iniciarTutorial(sala);
     transmitir(sala);
   });
 
@@ -379,6 +528,7 @@ io.on('connection', (socket) => {
     const codigo = String(code || '').toUpperCase().trim();
     const sala = salas[codigo];
     if (!sala) return socket.emit('erro', 'Sala não encontrada.');
+    if (sala.tutorial) return socket.emit('erro', 'Esta sala é um tutorial e não aceita visitantes.');
 
     const reg = porToken[token];
     if (reg && reg.code === codigo) return transmitir(sala); // já está nesta sala
@@ -412,20 +562,35 @@ io.on('connection', (socket) => {
     socket.emit('sem_sala');
   });
 
+  // O anfitrião adiciona e remove bots (só no lobby)
+  socket.on('bot_adicionar', (nivel) => {
+    const { sala, p } = contexto(token);
+    if (!sala || !p || sala.game || sala.tutorial || sala.host !== p.id) return;
+    if (sala.players.length >= 10) return socket.emit('erro', 'A sala está cheia (máx. 10).');
+    sala.players.push(criarBot(sala, nivel));
+    transmitir(sala);
+  });
+
+  socket.on('bot_remover', (id) => {
+    const { sala, p } = contexto(token);
+    if (!sala || !p || sala.game || sala.tutorial || sala.host !== p.id) return;
+    sala.players = sala.players.filter((x) => !(x.bot && x.id === id));
+    transmitir(sala);
+  });
+
   socket.on('iniciar', () => {
     const { sala, p } = contexto(token);
-    if (!sala || !p || sala.game) return;
+    if (!sala || !p || sala.game || sala.tutorial) return;
     if (sala.host !== p.id) return socket.emit('erro', 'Só o anfitrião pode iniciar.');
     if (sala.players.length < 2) return socket.emit('erro', 'São necessários pelo menos 2 jogadores.');
-    sala.afk = {};
-    sala.game = new Game(sala.players);
+    novaPartida(sala);
     transmitir(sala);
   });
 
   // Voltar ao lobby depois do fim da partida
   socket.on('reiniciar', () => {
     const { sala, p } = contexto(token);
-    if (!sala || !p || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
+    if (!sala || !p || sala.tutorial || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
     sala.game = null;
     while (sala.espectadores.length && sala.players.length < 10) {
       sala.players.push(sala.espectadores.shift());
@@ -436,18 +601,17 @@ io.on('connection', (socket) => {
   // Revanche: nova partida na hora, com os mesmos jogadores
   socket.on('revanche', () => {
     const { sala, p } = contexto(token);
-    if (!sala || !p || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
+    if (!sala || !p || sala.tutorial || !sala.game || sala.game.phase !== 'over' || sala.host !== p.id) return;
     sala.players.filter((x) => !x.online).forEach((x) => sairDaSala(x.token));
     while (sala.espectadores.length && sala.players.length < 10) {
       sala.players.push(sala.espectadores.shift());
     }
     if (sala.players.length < 2) return socket.emit('erro', 'São necessários pelo menos 2 jogadores online para a revanche.');
-    sala.afk = {};
-    sala.game = new Game(sala.players);
+    novaPartida(sala);
     transmitir(sala);
   });
 
-    // O anfitrião escolhe o tema da mesa (só no lobby)
+  // O anfitrião escolhe o tema da mesa (só no lobby)
   socket.on('tema', (dados) => {
     const { sala, p } = contexto(token);
     if (!sala || !p || sala.game || sala.host !== p.id) return;
@@ -458,13 +622,16 @@ io.on('connection', (socket) => {
   });
 
   // ---------- jogadas ----------
-  const jogada = (evento, fn) =>
+  const jogada = (evento) =>
     socket.on(evento, (arg) => {
       const { sala, p } = contexto(token);
       if (!sala || !sala.game || !p || !sala.players.includes(p)) return;
+      if (sala.tutorial && !tutorial.permitido(sala.tut, sala.game, evento, arg)) {
+        return socket.emit('erro', '🎓 Siga a dica do professor para continuar.');
+      }
       let erro;
       try {
-        erro = fn(sala.game, arg, p.id);
+        erro = JOGADAS[evento](sala.game, arg, p.id);
       } catch (e) {
         console.error(e);
         erro = 'Erro interno.';
@@ -473,16 +640,7 @@ io.on('connection', (socket) => {
       else sala.afk[p.id] = 0; // jogou por conta própria: zera as faltas de tempo
       transmitir(sala);
     });
-
-  jogada('acao', (g, a, id) => g.action(id, a || {}));
-  jogada('passar', (g, a, id) => g.pass(id));
-  jogada('contestar', (g, a, id) => g.challenge(id));
-  jogada('bloquear', (g, char, id) => g.block(id, char));
-  jogada('perder', (g, idx, id) => g.chooseLose(id, idx));
-  jogada('trocar', (g, idxs, id) => g.chooseExchange(id, idxs));
-  jogada('inspecionar_escolher', (g, idx, id) => g.inspectPick(id, idx));
-  jogada('inspecionar_decidir', (g, forcar, id) => g.inspectDecide(id, forcar === true));
-  jogada('golpe_trocar', (g, idx, id) => g.chooseSwap(id, idx));
+  Object.keys(JOGADAS).forEach(jogada);
 
   // ---------- chat e reações ----------
   let ultimoChat = 0;

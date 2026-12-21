@@ -499,6 +499,10 @@ function nomeDigitado() {
 $('btn-criar').onclick = () => socket.emit('criar_sala', { nome: nomeDigitado(), avatar });
 $('btn-entrar').onclick = () => socket.emit('entrar_sala', { code: $('codigo').value, nome: nomeDigitado(), avatar });
 $('btn-iniciar').onclick = () => socket.emit('iniciar');
+$('btn-tutorial').onclick = () => socket.emit('tutorial', { nome: nomeDigitado(), avatar });
+$('btn-treino').onclick = () => socket.emit('treino', { nome: nomeDigitado(), avatar });
+$('btn-bot-facil').onclick = () => socket.emit('bot_adicionar', 'facil');
+$('btn-bot-esperto').onclick = () => socket.emit('bot_adicionar', 'esperto');
 $('btn-sair-lobby').onclick = () => socket.emit('sair');
 $('btn-sair').onclick = () => {
   if (souEspectador || confirm('Sair da partida? Você será eliminado.')) socket.emit('sair');
@@ -533,6 +537,12 @@ function renderAssentos(d) {
     a.style.top = 50 + 40 * Math.sin(ang) + '%';
     if (p) {
       a.appendChild(avatarEl(p.avatar, 'medio'));
+      if (p.bot && d.host === meuId) {
+        const x = el('button', 'assento-x', '✖');
+        x.title = 'Remover bot';
+        x.onclick = () => socket.emit('bot_remover', p.id);
+        a.appendChild(x);
+      }
       a.appendChild(
         el(
           'div',
@@ -540,6 +550,7 @@ function renderAssentos(d) {
           p.name + (p.id === d.host ? ' 👑' : '') + (p.online === false ? ' 📴' : '') + (p.id === meuId ? ' (você)' : '')
         )
       );
+      if (p.bot) a.appendChild(el('div', 'assento-sub', p.nivel === 'esperto' ? 'bot esperto' : 'bot iniciante'));
     } else {
       a.appendChild(el('div', 'avatar-vago', '+'));
       a.appendChild(el('div', 'assento-nome', 'Vazio'));
@@ -560,6 +571,10 @@ socket.on('lobby', (d) => {
   renderAssentos(d);
   const souHost = d.host === meuId;
   renderTemaBox(souHost);
+  const lotado = d.players.length >= 10;
+  $('bots-box').classList.toggle('hidden', !souHost);
+  $('btn-bot-facil').disabled = lotado;
+  $('btn-bot-esperto').disabled = lotado;
   renderPlacar($('lobby-placar'), d.placar, d.partidas);
   $('btn-iniciar').classList.toggle('hidden', !souHost);
   $('lobby-aviso').textContent = souHost ? 'Mínimo de 2 jogadores.' : 'Aguardando o anfitrião iniciar...';
@@ -799,7 +814,7 @@ function atualizarMesa(s) {
   if (chave !== mesaChave) montarMesa(s, chave);
 
   atualizarCentro(s.deckCount);
-  const aguardados = s.timer ? s.timer.ids : [];
+  const aguardados = s.aguardando || (s.timer ? s.timer.ids : []);
   let algumVirou = false;
 
   s.players.forEach((p) => {
@@ -1293,10 +1308,12 @@ function escolheuAlvo(id) {
 
 function botaoDeAcao(tipo, eu) {
   const def = ACAO_INFO[tipo];
+  const tut = tutorAtual();
   const custo = def.custo || 0;
   let motivo = '';
   if (eu.coins >= 10 && tipo !== 'golpe') motivo = 'Com 10 moedas o Golpe é obrigatório';
   else if (eu.coins < custo) motivo = 'Faltam ' + (custo - eu.coins) + (custo - eu.coins > 1 ? ' moedas' : ' moeda');
+  else if (tut && !tut.permitido.acoes.includes(tipo)) motivo = 'Siga a dica do professor';
 
   const b = el(
     'button',
@@ -1304,6 +1321,7 @@ function botaoDeAcao(tipo, eu) {
   );
   b.style.setProperty('--cor', def.char ? COR[def.char] : '#d4af37');
   if (motivo) b.setAttribute('aria-disabled', 'true');
+  else if (tut) b.classList.add('tutor-destaque');
 
   b.appendChild(el('span', 'acao-ic', def.icone));
   const corpo = el('span', 'acao-corpo');
@@ -1348,6 +1366,7 @@ function painelDeAcoes(s, eu, painel, info) {
 function painelAcaoEmCurso(s, painel, info) {
   const a = acaoEmCurso;
   const def = ACAO_INFO[a.tipo];
+  const tut = tutorAtual();
 
   if (a.etapa === 'alvo') {
     info.textContent = def.nome + ': ' + (TELA_PEQUENA.matches ? 'toque no jogador alvo' : 'clique no jogador alvo na mesa');
@@ -1366,7 +1385,8 @@ function painelAcaoEmCurso(s, painel, info) {
     info.textContent = 'Que personagem você acha que ' + nomeDe(s, a.alvo) + ' tem?';
     const grade = el('div', 'palpite-grade');
     Object.keys(NOMES).forEach((ch) => {
-      const b = el('button', 'palpite-btn');
+      const liberado = !tut || tut.permitido.palpites.includes(ch);
+      const b = el('button', 'palpite-btn' + (tut ? (liberado ? ' tutor-destaque' : ' bloqueado-tutor') : ''));
       b.style.setProperty('--cor', COR[ch]);
       const mini = el('span', 'palpite-carta');
       const img = el('img');
@@ -1377,6 +1397,10 @@ function painelAcaoEmCurso(s, painel, info) {
       b.appendChild(mini);
       b.appendChild(el('span', '', NOMES[ch]));
       b.onclick = () => {
+        if (!liberado) {
+          toast('🎓 Siga a dica do professor para continuar.');
+          return;
+        }
         a.palpite = ch;
         a.etapa = 'confirmar';
         if (ultimo) renderJogo(ultimo);
@@ -1404,6 +1428,67 @@ function painelAcaoEmCurso(s, painel, info) {
     if (ultimo) renderJogo(ultimo);
   };
   painel.appendChild(cancelar);
+}
+
+// ================= tutorial =================
+function tutorAtual() {
+  return ultimo && ultimo.tutorial ? ultimo.tutor : null;
+}
+
+// o balão do professor, com a barrinha de progresso
+function criarTutor(t) {
+  const box = el('div', 'tutor' + (t.passo >= 5 ? ' fim' : ''));
+  const topo = el('div', 'tutor-topo');
+  topo.appendChild(el('span', 'tutor-avatar', '🎓'));
+  topo.appendChild(el('span', 'tutor-titulo', t.titulo));
+  box.appendChild(topo);
+
+  const pontos = el('div', 'tutor-pontos');
+  for (let i = 0; i < t.total; i++) {
+    pontos.appendChild(el('span', 'ponto' + (i < t.passo ? ' feito' : i === t.passo ? ' atual' : '')));
+  }
+  box.appendChild(pontos);
+  box.appendChild(el('p', 'tutor-texto', t.texto));
+
+  if (t.passo >= 5) {
+    const linha = el('div', 'tutor-botoes');
+    const b1 = el('button', '', '🤖 Jogar contra bots');
+    b1.onclick = () => socket.emit('treino', { nome: nomeDigitado(), avatar });
+    const b2 = el('button', 'neutro', '🔁 Repetir tutorial');
+    b2.onclick = () => socket.emit('tutorial_reiniciar');
+    const b3 = el('button', 'neutro', '🚪 Sair');
+    b3.onclick = () => socket.emit('sair');
+    linha.appendChild(b1);
+    linha.appendChild(b2);
+    linha.appendChild(b3);
+    box.appendChild(linha);
+  }
+  return box;
+}
+
+// Contestar / bloquear / deixar passar (no tutorial só o botão certo funciona)
+function botoesDeReacao(s, painel, tut) {
+  const botao = (rotulo, cls, liberado, aoClicar) => {
+    const b = el('button', cls);
+    b.textContent = rotulo;
+    if (tut) b.classList.add(liberado ? 'tutor-destaque' : 'bloqueado-tutor');
+    b.onclick = () => {
+      if (tut && !liberado) {
+        toast('🎓 Siga a dica do professor para continuar.');
+        return;
+      }
+      aoClicar();
+    };
+    painel.appendChild(b);
+  };
+
+  if (s.myReact.canChallenge) {
+    botao('⚔️ Contestar', 'perigo', !tut || tut.permitido.reacoes.includes('contestar'), () => socket.emit('contestar'));
+  }
+  s.myReact.blockChars.forEach((ch) => {
+    botao('🛡️ Bloquear como ' + NOMES[ch], '', !tut || tut.permitido.bloqueios.includes(ch), () => socket.emit('bloquear', ch));
+  });
+  botao('Deixar passar', 'neutro', !tut || tut.permitido.reacoes.includes('passar'), () => socket.emit('passar'));
 }
 
 // ================= jogo =================
@@ -1451,6 +1536,8 @@ function renderJogo(d) {
   chatMsgs = d.chat || chatMsgs;
   aplicarTema(d.tema);
   const s = d.jogo;
+  $('btn-convidar').classList.toggle('hidden', !!d.tutorial);
+  btnAuto.classList.toggle('hidden', !!d.tutorial);
   mostrar('tela-jogo');
   const eu = s.players.find((p) => p.id === meuId);
 
@@ -1506,17 +1593,18 @@ function renderJogo(d) {
   };
   painel.appendChild(alca);
 
+  if (d.tutorial && d.tutor) painel.appendChild(criarTutor(d.tutor));
   const info = el('div', 'info');
   painel.appendChild(info);
 
   if (s.phase === 'over') {
-    info.textContent = '🏆 ' + s.winner + ' venceu!';
+    info.textContent = d.tutorial ? '🎉 Você venceu o tutorial!' : '🏆 ' + s.winner + ' venceu!';
     const ver = el('button', '', '📊 Ver resultado');
     ver.onclick = () => {
       vitoriaFechada = false;
       renderJogo(ultimo);
     };
-    painel.appendChild(ver);
+    if (!d.tutorial) painel.appendChild(ver);
     if (vitoriaFechada) botoesFimDeJogo(d, painel, false);
   } else if (s.phase === 'lose') {
     if (s.lose === meuId) {
@@ -1601,20 +1689,8 @@ function renderJogo(d) {
     }
   } else if (s.phase === 'react') {
     info.textContent = descrever(s);
-    if (s.myReact) {
-      if (s.myReact.canChallenge) {
-        const b = el('button', 'perigo', '⚔️ Contestar');
-        b.onclick = () => socket.emit('contestar');
-        painel.appendChild(b);
-      }
-      s.myReact.blockChars.forEach((ch) => {
-        const b = el('button', '', '🛡️ Bloquear como ' + NOMES[ch]);
-        b.onclick = () => socket.emit('bloquear', ch);
-        painel.appendChild(b);
-      });
-      const p = el('button', 'neutro', 'Deixar passar');
-      p.onclick = () => socket.emit('passar');
-      painel.appendChild(p);
+     if (s.myReact) {
+      botoesDeReacao(s, painel, d.tutorial ? d.tutor : null);
     } else {
       painel.appendChild(el('div', '', souEspectador ? 'Os jogadores estão decidindo...' : 'Aguardando os outros jogadores...'));
     }
@@ -1641,7 +1717,13 @@ function renderJogo(d) {
 
   // ----- tela de vitória -----
   if (s.phase === 'over') {
-    if (!vitoriaFechada && s.resumo) {
+    if (d.tutorial) {
+      $('vitoria').classList.add('hidden'); // no tutorial, o balão do professor faz o encerramento
+      if (!confeteFeito) {
+        confeteFeito = true;
+        lancarConfete();
+      }
+    } else if (!vitoriaFechada && s.resumo) {
       renderVitoria(d, s);
       $('vitoria').classList.remove('hidden');
       if (!confeteFeito) {
