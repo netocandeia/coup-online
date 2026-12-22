@@ -626,6 +626,8 @@ socket.on('reacao', ({ id, emoji }) => {
 
 // ================= histórico colorido =================
 function classificarLog(t) {
+  if (t.includes('desistiu')) return ['bloqueio', '🏳️'];
+  if (t.includes('insiste!')) return ['contesta', '💪'];
   if (t.includes('Tempo esgotado')) return ['turno', '⏱️'];
   if (t.includes('inatividade')) return ['perda', '💤'];
   if (t.includes('🏆')) return ['vitoria', '🏆'];
@@ -724,36 +726,45 @@ function atualizarCentro(qtd) {
   });
 }
 
+// cavalete: uma prateleira com 10 encaixes; cada moeda ocupa um encaixe
 function criarMoedas() {
-  const m = el('div', 'moedas');
-  m.appendChild(el('div', 'col col-a'));
-  m.appendChild(el('div', 'col col-b'));
-  m.appendChild(el('span', 'pilha-num', '× 0'));
+  const m = el('div', 'moedas cavalete');
+  const grade = el('div', 'cav-grade');
+  for (let f = 0; f < 2; f++) {
+    const fila = el('div', 'cav-fila');
+    for (let i = 0; i < 5; i++) fila.appendChild(el('span', 'slot'));
+    grade.appendChild(fila);
+  }
+  m.appendChild(grade);
+  m.appendChild(el('span', 'cav-num', '0'));
   return m;
 }
 
 function atualizarMoedas(box, n) {
-  const area = box.querySelector('.moedas');
-  const num = area.querySelector('.pilha-num');
-  const txt = '× ' + n;
+  const area = box.querySelector('.cavalete');
+  const num = area.querySelector('.cav-num');
+  const txt = String(n);
   if (num.textContent !== txt) num.textContent = txt;
 
   const primeira = area.dataset.pronto !== '1';
   area.dataset.pronto = '1';
-  const ativas = [...area.querySelectorAll('.moeda:not(.some)')];
-  if (ativas.length < n) {
-    const colA = area.querySelector('.col-a');
-    const colB = area.querySelector('.col-b');
-    for (let i = ativas.length; i < n; i++) {
-      const m = el('div', 'moeda' + (primeira ? '' : ' nova'));
-      (i < 5 ? colA : colB).appendChild(m);
+  area.querySelectorAll('.slot').forEach((slot, i) => {
+    const deveEstarCheio = i < n;
+    const estaCheio = slot.classList.contains('cheio');
+    if (deveEstarCheio && !estaCheio) {
+      slot.classList.add('cheio');
+      if (!primeira) {
+        slot.classList.add('nova');
+        setTimeout(() => slot.classList.remove('nova'), 400);
+      }
+    } else if (!deveEstarCheio && estaCheio) {
+      slot.classList.remove('cheio');
+      if (!primeira) {
+        slot.classList.add('some');
+        setTimeout(() => slot.classList.remove('some'), 350);
+      }
     }
-  } else if (ativas.length > n) {
-    ativas.slice(n).forEach((m) => {
-      m.classList.add('some');
-      setTimeout(() => m.remove(), 350);
-    });
-  }
+  });
 }
 
 // Clique em um jogador na mesa (usado para escolher o alvo de uma ação)
@@ -873,6 +884,7 @@ function centroDe(e) {
 }
 
 // Voa de um elemento a outro, em arco.
+// Voa de um elemento a outro, em arco.
 function voar(origem, destino, cls, opcoes) {
   if (REDUZIR_MOVIMENTO || !origem || !destino) return;
   const o = opcoes || {};
@@ -884,7 +896,7 @@ function voar(origem, destino, cls, opcoes) {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
 
-  const f = el('div', 'voando ' + cls);
+  const f = el('div', 'voando ' + cls, o.texto || '');
   f.style.left = a.x + 'px';
   f.style.top = a.y + 'px';
   document.body.appendChild(f);
@@ -1057,6 +1069,101 @@ function mostrarProximoDestaque() {
   }, 2800);
 }
 
+// ================= linhas de luz e ícones entre os jogadores =================
+const SVG_NS = 'http://www.w3.org/2000/svg';
+let svgLinhas = null;
+
+function garantirSvg() {
+  if (svgLinhas) return svgLinhas;
+  svgLinhas = document.createElementNS(SVG_NS, 'svg');
+  svgLinhas.setAttribute('id', 'linhas');
+  svgLinhas.innerHTML =
+    '<defs>' +
+    '<marker id="seta-luz" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ffe066"/></marker>' +
+    '<marker id="seta-vermelha" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#ff6b6b"/></marker>' +
+    '</defs>';
+  document.body.appendChild(svgLinhas);
+  return svgLinhas;
+}
+
+// Uma seta que se desenha de um jogador até o outro e some depois de um tempo
+function linhaEntre(deId, paraId, cor, duracao, rotulo) {
+  if (REDUZIR_MOVIMENTO) return;
+  const de = noJogador(deId);
+  const para = noJogador(paraId);
+  if (!de || !para || de === para) return;
+  const a = centroDe(de);
+  const b = centroDe(para);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 10) return;
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+  const margem = Math.min(46, dist / 3); // a seta começa e termina fora das caixas
+  const x1 = a.x + ux * margem;
+  const y1 = a.y + uy * margem;
+  const x2 = b.x - ux * margem;
+  const y2 = b.y - uy * margem;
+  const cx = (x1 + x2) / 2 - uy * dist * 0.12; // uma curva suave
+  const cy = (y1 + y2) / 2 + ux * dist * 0.12;
+
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M' + x1 + ',' + y1 + ' Q' + cx + ',' + cy + ' ' + x2 + ',' + y2);
+  path.setAttribute('class', 'linha ' + cor);
+  path.setAttribute('marker-end', cor === 'vermelha' ? 'url(#seta-vermelha)' : 'url(#seta-luz)');
+  garantirSvg().appendChild(path);
+
+  const len = path.getTotalLength();
+  path.style.strokeDasharray = len;
+  path.style.strokeDashoffset = len;
+  path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: 450, easing: 'ease-out', fill: 'forwards' });
+  setTimeout(() => path.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }), Math.max(0, duracao - 500));
+  setTimeout(() => path.remove(), duracao);
+
+  if (rotulo) {
+    const r = el('div', 'rotulo-linha', rotulo);
+    r.style.left = 0.25 * x1 + 0.5 * cx + 0.25 * x2 + 'px';
+    r.style.top = 0.25 * y1 + 0.5 * cy + 0.25 * y2 + 'px';
+    document.body.appendChild(r);
+    setTimeout(() => r.remove(), duracao);
+  }
+}
+
+// um clarão e um ícone que estoura no jogador atingido
+function impacto(id, icone) {
+  if (REDUZIR_MOVIMENTO) return;
+  const box = noJogador(id);
+  if (!box) return;
+  box.classList.add('impacto');
+  setTimeout(() => box.classList.remove('impacto'), 700);
+  const r = centroDe(box);
+  const b = el('div', 'efeito-boom', icone);
+  b.style.left = r.x + 'px';
+  b.style.top = r.y + 'px';
+  document.body.appendChild(b);
+  setTimeout(() => b.remove(), 800);
+}
+
+const EFEITOS_ACAO = {
+  assassinar: { icone: '🗡️', alt: 50, dur: 750, giro: 720 }, // adaga girando
+  extorquir: { icone: '💰', alt: 70, dur: 800, giro: 0 }, // bolsa de moedas
+  golpe: { icone: '⚡', alt: 0, dur: 450, giro: 0 }, // raio, reto e rápido
+};
+
+function efeitoDeAcao(e) {
+  const cfg = EFEITOS_ACAO[e.acao];
+  if (!cfg || !e.de || !e.para) return;
+  linhaEntre(e.de, e.para, 'luz', 2200);
+  voar(noJogador(e.de), noJogador(e.para), 'icone-voando', { texto: cfg.icone, alt: cfg.alt, dur: cfg.dur, giro: cfg.giro });
+  setTimeout(() => impacto(e.para, cfg.icone), cfg.dur);
+}
+
+function efeitoDeContestacao(e) {
+  linhaEntre(e.de, e.para, 'vermelha', 2600, '⚔️');
+}
+
 function processarEventos(s) {
   const lista = s.eventos || [];
   const seq = s.eventoSeq || 0;
@@ -1065,7 +1172,13 @@ function processarEventos(s) {
     return;
   }
   if (seq < eventoVisto) eventoVisto = 0; // começou outra partida (revanche)
-  lista.filter((e) => e.seq > eventoVisto).forEach((e) => filaDestaque.push(e));
+  lista
+    .filter((e) => e.seq > eventoVisto)
+    .forEach((e) => {
+      if (e.tipo === 'acao') efeitoDeAcao(e);
+      else if (e.tipo === 'contesta') efeitoDeContestacao(e);
+      else filaDestaque.push(e); // carta revelada, blefe, perda de influência, troca
+    });
   eventoVisto = seq;
   mostrarProximoDestaque();
 }
@@ -1081,23 +1194,33 @@ function atualizarAnuncio(s) {
     return;
   }
 
-  const bloqueio = s.phase === 'react' && pd.stage === 'blockchallenge';
+  const rodada2 = (pd.rodada || 1) === 2;
   let char = null;
   let t1;
   let t2;
   let t3 = '';
-  if (bloqueio) {
+
+  if (s.phase === 'react' && pd.stage === 'defend') {
+    const emBloqueio = pd.disputa.stage === 'blockchallenge';
+    const reclamante = emBloqueio ? pd.blocker : pd.actor;
+    char = emBloqueio ? pd.blockChar : pd.char;
+    t1 = nomeDe(s, pd.disputa.contestador) + ' contesta ' + nomeDe(s, reclamante) + '!';
+    t2 = nomeDe(s, reclamante) + ' vai insistir ou desistir?';
+    t3 = 'Ninguém revela carta ainda.';
+  } else if (s.phase === 'react' && pd.stage === 'blockchallenge') {
     char = pd.blockChar;
     t1 = nomeDe(s, pd.blocker) + ' bloqueia';
     t2 = 'dizendo ter ' + NOMES[pd.blockChar];
-    t3 = 'Alguém quer contestar o bloqueio?';
+    t3 = rodada2 ? 'Insistiu! Alguém contesta de novo?' : 'Alguém quer contestar o bloqueio?';
   } else {
     char = pd.char;
     t1 = nomeDe(s, pd.actor) + ' usa ' + (NOME_ACAO[pd.type] || pd.type);
     if (pd.target) t1 += ' em ' + nomeDe(s, pd.target);
     t2 = pd.char ? 'diz ter ' + NOMES[pd.char] : 'Pode ser bloqueada por quem disser ter o Duque';
-    if (s.phase === 'react') t3 = pd.stage === 'challenge' ? 'Alguém quer contestar?' : 'Alguém quer bloquear?';
-    else if (s.phase === 'exchange') t3 = 'Escolhendo as cartas...';
+    if (s.phase === 'react') {
+      if (pd.stage === 'challenge') t3 = rodada2 ? 'Insistiu! Alguém contesta de novo?' : 'Alguém quer contestar?';
+      else t3 = 'Alguém quer bloquear?';
+    } else if (s.phase === 'exchange') t3 = 'Escolhendo as cartas...';
     else t3 = 'Examinando uma carta...';
   }
 
@@ -1481,11 +1604,32 @@ function botoesDeReacao(s, painel, tut) {
     };
     painel.appendChild(b);
   };
+  const r = s.myReact;
 
-  if (s.myReact.canChallenge) {
-    botao('⚔️ Contestar', 'perigo', !tut || tut.permitido.reacoes.includes('contestar'), () => socket.emit('contestar'));
+  // fui contestado: insisto ou desisto?
+  if (r.defender) {
+    painel.appendChild(
+      el(
+        'div',
+        'explica-defesa',
+        'Insistir: os outros jogadores podem contestar de novo e a carta será verificada. ' +
+          'Desistir: a ação é cancelada e ninguém perde influência.'
+      )
+    );
+    botao('💪 Insistir', '', true, () => socket.emit('insistir'));
+    botao('🏳️ Desistir', 'neutro', true, () => socket.emit('desistir'));
+    return;
   }
-  s.myReact.blockChars.forEach((ch) => {
+
+  if (r.canChallenge) {
+    botao(
+      r.rodada === 2 ? '⚔️ Contestar de novo' : '⚔️ Contestar',
+      'perigo',
+      !tut || tut.permitido.reacoes.includes('contestar'),
+      () => socket.emit('contestar')
+    );
+  }
+  r.blockChars.forEach((ch) => {
     botao('🛡️ Bloquear como ' + NOMES[ch], '', !tut || tut.permitido.bloqueios.includes(ch), () => socket.emit('bloquear', ch));
   });
   botao('Deixar passar', 'neutro', !tut || tut.permitido.reacoes.includes('passar'), () => socket.emit('passar'));
@@ -1505,12 +1649,18 @@ function nomeDe(s, id) {
 function descrever(s) {
   const pd = s.pending;
   if (!pd) return '';
+  if (pd.stage === 'defend') {
+    const emBloqueio = pd.disputa.stage === 'blockchallenge';
+    const reclamante = nomeDe(s, emBloqueio ? pd.blocker : pd.actor);
+    return nomeDe(s, pd.disputa.contestador) + ' contestou ' + reclamante + '. ' + reclamante + ' decide: insistir ou desistir?';
+  }
   if (pd.stage === 'blockchallenge') return nomeDe(s, pd.blocker) + ' bloqueia dizendo ter ' + NOMES[pd.blockChar] + '.';
   let t = nomeDe(s, pd.actor) + ' usa ' + ACOES[pd.type];
   if (pd.target) t += ' em ' + nomeDe(s, pd.target);
   if (pd.char) t += ' — diz ter ' + NOMES[pd.char];
   return t;
 }
+
 
 function precisaAgir(s) {
   if (s.phase === 'over') return false;

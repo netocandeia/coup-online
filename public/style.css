@@ -986,3 +986,97 @@ body[data-verso="safira"] .carta-voando,
 @media (prefers-reduced-motion: reduce) {
   #acoes .tutor-destaque { animation: none; }
 }
+
+/* =============== Linhas, ícones, plaquinhas e cavalete =============== */
+
+/* ----- linhas de luz entre os jogadores ----- */
+#linhas {
+  position: fixed; inset: 0; width: 100vw; height: 100vh;
+  pointer-events: none; z-index: 45; overflow: visible;
+}
+#linhas .linha { fill: none; stroke-width: 4; stroke-linecap: round; }
+#linhas .linha.luz { stroke: #ffe066; filter: drop-shadow(0 0 6px #ffd43b) drop-shadow(0 0 14px #f08c00); }
+#linhas .linha.vermelha { stroke: #ff6b6b; stroke-width: 5; filter: drop-shadow(0 0 6px #ff0000) drop-shadow(0 0 12px #c92a2a); }
+.rotulo-linha {
+  position: fixed; z-index: 46; pointer-events: none; font-size: 30px;
+  transform: translate(-50%, -50%); animation: rotulo-pop .45s ease-out; filter: drop-shadow(0 2px 4px #000);
+}
+@keyframes rotulo-pop { from { transform: translate(-50%, -50%) scale(.3); } to { transform: translate(-50%, -50%) scale(1); } }
+
+/* ----- ícones que voam (adaga, raio, bolsa de moedas) e o impacto ----- */
+.voando.icone-voando { font-size: 32px; margin: -18px 0 0 -18px; filter: drop-shadow(0 0 8px #ffd43b); }
+.efeito-boom {
+  position: fixed; z-index: 55; pointer-events: none; font-size: 56px; margin: -34px 0 0 -34px;
+  animation: boom .75s ease-out forwards;
+}
+@keyframes boom { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.9); opacity: 0; } }
+.jogador.impacto::before {
+  content: ''; position: absolute; inset: -4px; border-radius: 14px; pointer-events: none; z-index: 5;
+  background: radial-gradient(circle, rgba(255, 255, 255, .95) 0%, rgba(255, 224, 102, .7) 40%, rgba(255, 224, 102, 0) 70%);
+  animation: flash-impacto .6s ease-out forwards;
+}
+@keyframes flash-impacto { from { opacity: 1; } to { opacity: 0; } }
+
+/* ----- plaquinhas de nome: latão (adversários) e madeira (você) ----- */
+.jogador .nome {
+  position: relative; padding: 3px 16px; border-radius: 7px; border: 2px solid #5a3f0e;
+  background: linear-gradient(180deg, #e3c36e 0%, #b9942f 48%, #8c6c1f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -2px 3px rgba(0, 0, 0, .35), 0 2px 4px rgba(0, 0, 0, .7);
+  color: #2a1a05; text-shadow: 0 1px 0 rgba(255, 238, 180, .7);
+}
+.jogador .nome::before, .jogador .nome::after {
+  content: ''; position: absolute; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff4c9, #6b4f10); box-shadow: 0 1px 1px rgba(0, 0, 0, .6);
+}
+.jogador .nome::before { left: 4px; }
+.jogador .nome::after { right: 4px; }
+.jogador.eu .nome {
+  background: linear-gradient(180deg, #8a5a33 0%, #6b4226 50%, #4a2c16 100%);
+  border-color: #2a160a; color: #f6e3b4; text-shadow: 0 1px 1px #000;
+}
+.jogador .nome-txt { max-width: 90px; font-weight: 700; }
+
+.assento-nome {
+  max-width: 100px; padding: 2px 10px; border-radius: 6px; border: 2px solid #5a3f0e;
+  background: linear-gradient(180deg, #e3c36e, #b9942f 48%, #8c6c1f);
+  color: #2a1a05; text-shadow: 0 1px 0 rgba(255, 238, 180, .7); font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5), 0 2px 4px rgba(0, 0, 0, .7);
+}
+.assento.eu .assento-nome {
+  background: linear-gradient(180deg, #8a5a33, #4a2c16); border-color: #2a160a;
+  color: #f6e3b4; text-shadow: 0 1px 1px #000;
+}
+
+/* ----- cavalete de moedas: uma prateleira de madeira com 10 encaixes ----- */
+.jogador .moedas.cavalete {
+  display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 0; margin: 6px 0 4px;
+}
+.cav-grade {
+  display: flex; flex-direction: column-reverse; gap: 3px; padding: 4px 6px; border-radius: 6px;
+  background: linear-gradient(180deg, #7d5632, #4e321a); border: 1px solid #25140a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -2px 3px rgba(0, 0, 0, .4), 0 2px 4px rgba(0, 0, 0, .7);
+}
+.cav-fila { display: flex; gap: 3px; }
+.slot {
+  width: 13px; height: 13px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 60%, #120a04, #2a1809);
+  box-shadow: inset 0 1px 2px #000, 0 1px 0 rgba(255, 255, 255, .12);
+}
+.slot.cheio, .slot.some {
+  background: radial-gradient(circle at 35% 30%, #fff3b0, #d4af37 55%, #8a6d12);
+  border: 1px solid #6b5210; box-shadow: 0 1px 2px rgba(0, 0, 0, .7);
+}
+.slot.nova { animation: moeda-cai .35s ease-out; }
+.slot.some { animation: moeda-some .3s ease-in forwards; }
+.cav-num { min-width: 18px; text-align: left; font-size: 16px; font-weight: 700; color: var(--dourado-claro); }
+
+/* ----- decisão de quem foi contestado ----- */
+.explica-defesa { font-size: 13px; opacity: .85; margin: 6px 0 10px; line-height: 1.4; }
+
+/* ----- celular: adversários compactos ----- */
+@media (max-width: 700px) {
+  #mesa .fila-oponentes .cav-grade { display: none; }
+  #mesa .fila-oponentes .cav-num::before { content: '🪙 '; }
+  #mesa .fila-oponentes .nome { padding: 2px 8px; }
+  #mesa .fila-oponentes .nome::before, #mesa .fila-oponentes .nome::after { display: none; }
+}

@@ -18,8 +18,9 @@ function teste(nome, fn) {
 }
 
 // ---------- auxiliares ----------
-function jogoBase(n = 3) {
+function jogoBase(n = 3, dupla = false) {
   const g = new Game(Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: 'J' + i })));
+  g.duplaContestacao = dupla; // false = regra clássica; true = contestação em duas rodadas
   g.turn = 0;
   return g;
 }
@@ -328,6 +329,242 @@ teste('Quem já respondeu aparece na visão da janela de contestação', () => {
   assert.ok(v.reacao.responders.includes('p2'));
 });
 
+teste('Dupla contestação: quem foi contestado desiste e ninguém perde influência', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino'); // não tem o Duque
+  g.action('p0', { type: 'taxas' });
+  assert.strictEqual(g.challenge('p1'), null);
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.deepStrictEqual(g.esperando().ids, ['p0']);
+  assert.strictEqual(typeof g.pass('p0'), 'string'); // "deixar passar" não vale aqui
+  assert.strictEqual(typeof g.insistir('p1'), 'string'); // só o contestado decide
+  assert.strictEqual(g.desistir('p0'), null);
+  assert.strictEqual(g.phase, 'turn');
+  assert.strictEqual(g.cur().id, 'p1');
+  assert.strictEqual(ocultas(g.players[0]), 2);
+  assert.strictEqual(ocultas(g.players[1]), 2);
+  assert.strictEqual(g.players[0].coins, 2); // Taxas não rendeu
+});
+
+teste('Dupla contestação: insistir abre a 2ª rodada e, sem nova contestação, a ação continua', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  assert.strictEqual(g.insistir('p0'), null);
+  assert.strictEqual(g.pending.stage, 'challenge');
+  assert.strictEqual(g.pending.rodada, 2);
+  assert.deepStrictEqual(g.esperando().ids.sort(), ['p1', 'p2']); // todos, inclusive quem contestou antes
+  g.pass('p1');
+  g.pass('p2');
+  assert.strictEqual(g.players[0].coins, 5); // o blefe passou e Taxas rendeu
+  assert.strictEqual(ocultas(g.players[0]), 2);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação: contestar de novo verifica a carta (blefe)', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.insistir('p0');
+  assert.strictEqual(g.challenge('p2'), null); // na 2ª rodada pode contestar qualquer um
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p0');
+  g.chooseLose('p0', 0);
+  assert.strictEqual(ocultas(g.players[0]), 1);
+  assert.strictEqual(g.players[0].coins, 2);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação: contestar de novo com a carta certa faz o contestador perder', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'duque', 'condessa');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.insistir('p0');
+  g.challenge('p1');
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p1');
+  g.chooseLose('p1', 0);
+  assert.strictEqual(g.players[0].coins, 5);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação vale também para o bloqueio: desistir do bloqueio deixa a ação passar', () => {
+  const g = jogoBase(3, true);
+  g.players[0].coins = 3;
+  g.action('p0', { type: 'assassinar', target: 'p1' });
+  g.pass('p1');
+  g.pass('p2'); // ninguém contesta o Assassino
+  assert.strictEqual(g.block('p1', 'condessa'), null);
+  assert.strictEqual(g.challenge('p0'), null); // p0 contesta o bloqueio
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.deepStrictEqual(g.esperando().ids, ['p1']);
+  assert.strictEqual(g.desistir('p1'), null); // p1 desiste do bloqueio: o assassinato acontece
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p1');
+  g.chooseLose('p1', 0);
+  assert.strictEqual(ocultas(g.players[1]), 1);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Cronômetro: quem foi contestado e não responde insiste automaticamente', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.autoPlay(['p0']);
+  assert.strictEqual(g.pending.stage, 'challenge');
+  assert.strictEqual(g.pending.rodada, 2);
+});
+
+teste('Desconexão: quem foi contestado sai durante a decisão', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.forfeit('p0');
+  assert.strictEqual(g.phase, 'turn');
+  assert.ok(g.cur().alive);
+});
+
+teste('Desconexão: quem contestou sai durante a decisão do outro', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.forfeit('p1');
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.strictEqual(g.insistir('p0'), null);
+  g.pass('p2');
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Eventos: ação com alvo e contestação chegam para a tela', () => {
+  const g = jogoBase(3, true);
+  g.players[0].coins = 3;
+  g.action('p0', { type: 'assassinar', target: 'p1' });
+  assert.ok(g.eventos.some((e) => e.tipo === 'acao' && e.acao === 'assassinar' && e.de === 'p0' && e.para === 'p1'));
+  g.challenge('p2');
+  assert.ok(g.eventos.some((e) => e.tipo === 'contesta' && e.de === 'p2' && e.para === 'p0'));
+});
+
+teste('Dupla contestação: quem foi contestado desiste e ninguém perde influência', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino'); // não tem o Duque
+  g.action('p0', { type: 'taxas' });
+  assert.strictEqual(g.challenge('p1'), null);
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.deepStrictEqual(g.esperando().ids, ['p0']);
+  assert.strictEqual(typeof g.pass('p0'), 'string'); // "deixar passar" não vale aqui
+  assert.strictEqual(typeof g.insistir('p1'), 'string'); // só o contestado decide
+  assert.strictEqual(g.desistir('p0'), null);
+  assert.strictEqual(g.phase, 'turn');
+  assert.strictEqual(g.cur().id, 'p1');
+  assert.strictEqual(ocultas(g.players[0]), 2);
+  assert.strictEqual(ocultas(g.players[1]), 2);
+  assert.strictEqual(g.players[0].coins, 2); // Taxas não rendeu
+});
+
+teste('Dupla contestação: insistir abre a 2ª rodada e, sem nova contestação, a ação continua', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  assert.strictEqual(g.insistir('p0'), null);
+  assert.strictEqual(g.pending.stage, 'challenge');
+  assert.strictEqual(g.pending.rodada, 2);
+  assert.deepStrictEqual(g.esperando().ids.sort(), ['p1', 'p2']); // todos, inclusive quem contestou antes
+  g.pass('p1');
+  g.pass('p2');
+  assert.strictEqual(g.players[0].coins, 5); // o blefe passou e Taxas rendeu
+  assert.strictEqual(ocultas(g.players[0]), 2);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação: contestar de novo verifica a carta (blefe)', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'condessa', 'assassino');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.insistir('p0');
+  assert.strictEqual(g.challenge('p2'), null); // na 2ª rodada pode contestar qualquer um
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p0');
+  g.chooseLose('p0', 0);
+  assert.strictEqual(ocultas(g.players[0]), 1);
+  assert.strictEqual(g.players[0].coins, 2);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação: contestar de novo com a carta certa faz o contestador perder', () => {
+  const g = jogoBase(3, true);
+  setCartas(g, 0, 'duque', 'condessa');
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.insistir('p0');
+  g.challenge('p1');
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p1');
+  g.chooseLose('p1', 0);
+  assert.strictEqual(g.players[0].coins, 5);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Dupla contestação vale também para o bloqueio: desistir do bloqueio deixa a ação passar', () => {
+  const g = jogoBase(3, true);
+  g.players[0].coins = 3;
+  g.action('p0', { type: 'assassinar', target: 'p1' });
+  g.pass('p1');
+  g.pass('p2'); // ninguém contesta o Assassino
+  assert.strictEqual(g.block('p1', 'condessa'), null);
+  assert.strictEqual(g.challenge('p0'), null); // p0 contesta o bloqueio
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.deepStrictEqual(g.esperando().ids, ['p1']);
+  assert.strictEqual(g.desistir('p1'), null); // p1 desiste do bloqueio: o assassinato acontece
+  assert.strictEqual(g.phase, 'lose');
+  assert.strictEqual(g.loseInfo.player, 'p1');
+  g.chooseLose('p1', 0);
+  assert.strictEqual(ocultas(g.players[1]), 1);
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Cronômetro: quem foi contestado e não responde insiste automaticamente', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.autoPlay(['p0']);
+  assert.strictEqual(g.pending.stage, 'challenge');
+  assert.strictEqual(g.pending.rodada, 2);
+});
+
+teste('Desconexão: quem foi contestado sai durante a decisão', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.forfeit('p0');
+  assert.strictEqual(g.phase, 'turn');
+  assert.ok(g.cur().alive);
+});
+
+teste('Desconexão: quem contestou sai durante a decisão do outro', () => {
+  const g = jogoBase(3, true);
+  g.action('p0', { type: 'taxas' });
+  g.challenge('p1');
+  g.forfeit('p1');
+  assert.strictEqual(g.pending.stage, 'defend');
+  assert.strictEqual(g.insistir('p0'), null);
+  g.pass('p2');
+  assert.strictEqual(g.phase, 'turn');
+});
+
+teste('Eventos: ação com alvo e contestação chegam para a tela', () => {
+  const g = jogoBase(3, true);
+  g.players[0].coins = 3;
+  g.action('p0', { type: 'assassinar', target: 'p1' });
+  assert.ok(g.eventos.some((e) => e.tipo === 'acao' && e.acao === 'assassinar' && e.de === 'p0' && e.para === 'p1'));
+  g.challenge('p2');
+  assert.ok(g.eventos.some((e) => e.tipo === 'contesta' && e.de === 'p2' && e.para === 'p0'));
+});
+
 // =====================================================
 // SIMULAÇÃO DE PARTIDAS INTEIRAS
 // =====================================================
@@ -409,6 +646,12 @@ function jogadaAleatoria(g, id, estat) {
     case 'react': {
       const r = v.myReact;
       if (!r) return 'o jogo espera por ' + id + ', mas ele não pode responder';
+      if (r.defender) {
+        const insiste = Math.random() < 0.6;
+        const chave = insiste ? 'insistencias' : 'desistencias';
+        estat[chave] = (estat[chave] || 0) + 1;
+        return insiste ? g.insistir(id) : g.desistir(id);
+      }
       const op = ['passar', 'passar'];
       if (r.canChallenge) op.push('contestar');
       if (r.blockChars.length) op.push('bloquear');

@@ -21,7 +21,7 @@ const PASSOS = [
       'O Professor Bot disse que tem o Duque e quer cobrar Taxas (3 moedas).\n' +
       'No Coup você pode declarar QUALQUER personagem, mesmo sem ter a carta: isso é o blefe. ' +
       'Aqui eu sei a verdade: as cartas dele são Capitão e Assassino, então ele está blefando! Clique em Contestar.\n' +
-      'Quem é pego blefando perde uma influência.',
+      'Nesta mesa a contestação tem duas rodadas: ele decide se insiste ou desiste, e se insistir você contesta de novo para valer.',
     espera: 'Boa! Agora é a vez do Professor Bot. Observe o que ele vai fazer...',
     perm: { reacoes: ['contestar'] },
   },
@@ -58,7 +58,7 @@ const PASSOS = [
     titulo: 'Tutorial concluído 🎉',
     agir:
       'Parabéns, você venceu!\n' +
-      'Você viu: Renda, contestar um blefe, uma ação de personagem, um bloqueio e o Golpe de Estado. ' +
+      'Você viu: Renda, contestar um blefe (nas duas rodadas), uma ação de personagem, um bloqueio e o Golpe de Estado. ' +
       'Ainda faltam o Capitão (extorsão), o Embaixador e o Inquisidor: veja o botão ❓ Como jogar.\n' +
       'Que tal treinar contra alguns bots, ou chamar seus amigos?',
     espera: '',
@@ -69,6 +69,15 @@ const PASSOS = [
 const TEXTO_BLOQUEIO =
   'Agora você pode se defender: a Condessa bloqueia assassinatos contra você, e você tem uma na mão.\n' +
   'Clique em Bloquear como Condessa. (Mesmo sem a carta você poderia blefar um bloqueio, mas aqui você tem.)';
+
+const TEXTO_DUVIDA =
+  'Você contestou! Agora o Professor Bot decide: desistir da ação (ninguém perde nada) ou insistir.\n' +
+  'Se ele insistir, você terá a chance de contestar de novo, e aí a carta dele é verificada.';
+
+const TEXTO_SEGUNDA =
+  'Ele insistiu! Agora vale de verdade: se você contestar de novo, a carta dele é verificada. ' +
+  'Como eu sei que ele não tem o Duque, clique em Contestar de novo.\n' +
+  'Se ele estiver blefando, perde uma influência.';
 
 // coloca as cartas e as moedas do tutorial, trocando com o baralho para não perder nenhuma carta
 function darCarta(g, jogador, idx, char) {
@@ -129,11 +138,16 @@ function dica(tut, g) {
   const def = PASSOS[Math.min(passo, PASSOS.length - 1)];
   const e = g.phase === 'over' ? null : g.esperando();
   const agindo = !!(e && e.ids.includes(tut.humano));
+  const pd = g.pending;
   let texto = agindo || passo >= 5 ? def.agir : def.espera;
   let perm = def.perm;
 
+  if (passo === 1 && pd) {
+    if (pd.stage === 'defend') texto = TEXTO_DUVIDA;
+    else if (agindo && (pd.rodada || 1) === 2) texto = TEXTO_SEGUNDA;
+  }
+
   if (passo === 3) {
-    const pd = g.pending;
     const noBloqueio = g.phase === 'react' && pd && pd.stage === 'block';
     if (agindo && noBloqueio) texto = TEXTO_BLOQUEIO;
     perm = noBloqueio ? { bloqueios: ['condessa'] } : { reacoes: ['passar'] };
@@ -177,7 +191,9 @@ function decidirBot(tut, g, botId) {
       if (tut.passo === 3) return { evento: 'acao', arg: { type: 'assassinar', target: tut.humano } };
       return { evento: 'acao', arg: { type: 'renda' } };
     case 'react':
-      return v.myReact ? { evento: 'passar' } : null;
+      if (!v.myReact) return null;
+      if (v.myReact.defender) return { evento: 'insistir' }; // o professor insiste para você poder contestar de novo
+      return { evento: 'passar' };
     case 'lose': {
       if (v.lose !== botId) return null;
       const ocultas = eu.cards.map((c, i) => (c.revealed ? -1 : i)).filter((i) => i >= 0);

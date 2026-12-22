@@ -23,6 +23,12 @@ const LABELS = {
 
 const MAX_MOEDAS = 10;
 
+// Contestação em duas rodadas: ao ser contestado, o jogador decide se insiste ou desiste.
+// Troque por false para voltar à regra clássica (a 1ª contestação já verifica a carta).
+const DUPLA_CONTESTACAO = true;
+// Moedas que quem desiste paga (0 = de graça). Suba para 1 ou 2 se os blefes ficarem fáceis demais.
+const DESISTIR_CUSTA = 0;
+
 const ACTIONS = {
   renda: {},
   ajuda_externa: { blockedBy: ['duque'] },
@@ -63,15 +69,16 @@ class Game {
     }));
 
     this.turn = Math.floor(Math.random() * n);
-    this.phase = 'turn'; // turn | react | lose | exchange | inspect | over
+    this.phase = 'turn'; // turn | react | lose | swap | exchange | inspect | over
     this.pending = null;
     this.loseInfo = null;
     this.swapInfo = null;
     this.winner = null;
     this.logs = [];
     this.logSeq = 0;
-    this.eventos = []; // acontecimentos para a tela destacar (carta revelada, blefe...)
+    this.eventos = []; // acontecimentos para a tela destacar (carta revelada, linhas, ícones...)
     this.eventoSeq = 0;
+    this.duplaContestacao = DUPLA_CONTESTACAO;
     this.winnerId = null;
     this.ordem = []; // jogadores na ordem em que foram eliminados
     this.stats = {};
@@ -84,6 +91,7 @@ class Game {
   cur() { return this.players[this.turn]; }
   alive() { return this.players.filter((p) => p.alive); }
   hidden(p) { return p.cards.filter((c) => !c.revealed).length; }
+
   log(msg) {
     this.logs.push(msg);
     this.logSeq++;
@@ -111,9 +119,17 @@ class Game {
     return pd.type === 'ajuda_externa' || pd.target === id;
   }
 
+  // Quem fez a alegação que está sendo contestada (o ator, ou quem bloqueou)
+  reclamante() {
+    const pd = this.pending;
+    const estagio = pd.stage === 'defend' ? pd.disputa.stage : pd.stage;
+    return estagio === 'blockchallenge' ? pd.blocker : pd.actor;
+  }
+
   responders() {
     const pd = this.pending;
     const vivos = this.alive();
+    if (pd.stage === 'defend') return vivos.filter((p) => p.id === this.reclamante());
     if (pd.stage === 'challenge') return vivos.filter((p) => p.id !== pd.actor);
     if (pd.stage === 'block') return vivos.filter((p) => this.canBlock(p.id));
     return vivos.filter((p) => p.id !== pd.blocker); // blockchallenge
@@ -133,8 +149,18 @@ class Game {
     return true;
   }
 
+  // Revela a carta, devolve ao baralho e compra outra
+  trocarCarta(p, idx) {
+    const carta = p.cards[idx];
+    this.evento({ tipo: 'troca', id: p.id, nome: p.name, char: carta.char });
+    this.log(`${p.name} revelou ${NOMES[carta.char]} e trocou a carta por outra do baralho.`);
+    this.deck.push(carta.char);
+    shuffle(this.deck);
+    carta.char = this.deck.pop();
+  }
+
   // ---------- ações do jogador ----------
-    action(id, { type, target, guess } = {}) {
+  action(id, { type, target, guess } = {}) {
     if (this.phase !== 'turn') return 'Não é o momento de agir.';
     const p = this.cur();
     if (p.id !== id) return 'Não é a sua vez.';
@@ -167,6 +193,7 @@ class Game {
 
     if (type === 'golpe') {
       this.log(`${p.name} deu Golpe de Estado em ${t.name}, apostando em ${NOMES[guess]}.`);
+      this.evento({ tipo: 'acao', acao: 'golpe', de: p.id, para: t.id });
       const idx = t.cards.findIndex((c) => !c.revealed && c.char === guess);
       if (idx >= 0) {
         this.log(`${p.name} acertou! ${t.name} perde uma influência ${NOMES[guess]}.`);
@@ -199,9 +226,14 @@ class Game {
       drawn: null,
       options: null,
       inspect: null,
+      rodada: 1, // 1ª ou 2ª rodada de contestação
+      disputa: null, // quem contestou e em que etapa, enquanto o contestado decide
     };
     this.phase = 'react';
 
+    if (type === 'assassinar' || type === 'extorquir') {
+      this.evento({ tipo: 'acao', acao: type, de: id, para: t.id });
+    }
     const alvo = t ? ` em ${t.name}` : '';
     const alega = def.char ? ` (diz ter ${NOMES[def.char]})` : '';
     this.log(`${p.name} usa ${LABELS[type]}${alvo}${alega}.`);
@@ -210,6 +242,7 @@ class Game {
 
   pass(id) {
     if (this.phase !== 'react') return 'Nada a responder agora.';
+    if (this.pending.stage === 'defend') return 'Escolha entre insistir e desistir.';
     if (!this.responders().some((r) => r.id === id)) return 'Você não pode responder agora.';
     if (!this.pending.passed.includes(id)) this.pending.passed.push(id);
     this.checkAllPassed();
@@ -218,6 +251,7 @@ class Game {
 
   checkAllPassed() {
     const pd = this.pending;
+    if (pd.stage === 'defend') return; // esperando o contestado decidir
     if (!this.responders().every((r) => pd.passed.includes(r.id))) return;
     if (pd.stage === 'challenge') this.advanceToBlock();
     else if (pd.stage === 'block') this.resolveAction();
@@ -232,6 +266,8 @@ class Game {
     this.phase = 'react';
     pd.stage = 'block';
     pd.passed = [];
+    pd.rodada = 1;
+    pd.disputa = null;
     if (this.responders().length === 0) this.resolveAction();
   }
 
@@ -242,27 +278,43 @@ class Game {
     if (!this.responders().some((r) => r.id === id)) return 'Você não pode contestar.';
 
     const ch = this.byId(id);
+    const rodada = pd.rodada || 1;
+    const emBloqueio = pd.stage === 'blockchallenge';
+    const reclamante = this.byId(emBloqueio ? pd.blocker : pd.actor);
+
+    // 1ª contestação (dupla contestação): ninguém revela carta; o contestado decide se insiste ou desiste
+    if (this.duplaContestacao && rodada === 1) {
+      pd.disputa = { stage: pd.stage, contestador: id };
+      pd.stage = 'defend';
+      pd.passed = [];
+      this.evento({ tipo: 'contesta', de: id, para: reclamante.id, rodada: 1 });
+      this.log(
+        `${ch.name} contesta ${emBloqueio ? 'o bloqueio de ' : ''}${reclamante.name}! ${reclamante.name} decide se insiste ou desiste.`
+      );
+      return null;
+    }
+
+    // contestação valendo: a carta é verificada
+    this.evento({ tipo: 'contesta', de: id, para: reclamante.id, rodada });
     this.stats[id].contestacoes++;
-    if (pd.stage === 'challenge') {
-      const actor = this.byId(pd.actor);
-      this.log(`${ch.name} contesta ${actor.name}!`);
-      if (this.proveCard(actor, pd.char)) {
-        this.log(`${actor.name} revelou ${NOMES[pd.char]}! ${ch.name} perde uma influência.`);
+    if (!emBloqueio) {
+      this.log(`${ch.name} contesta ${reclamante.name}!`);
+      if (this.proveCard(reclamante, pd.char)) {
+        this.log(`${reclamante.name} revelou ${NOMES[pd.char]}! ${ch.name} perde uma influência.`);
         this.startLose(id, { type: 'afterChallenge' });
       } else {
         this.stats[id].acertos++;
-        this.log(`${actor.name} estava blefando e perde uma influência!`);
+        this.log(`${reclamante.name} estava blefando e perde uma influência!`);
         this.startLose(pd.actor, { type: 'endTurn' });
       }
     } else {
-      const blocker = this.byId(pd.blocker);
-      this.log(`${ch.name} contesta o bloqueio de ${blocker.name}!`);
-      if (this.proveCard(blocker, pd.blockChar)) {
-        this.log(`${blocker.name} revelou ${NOMES[pd.blockChar]}! ${ch.name} perde uma influência. O bloqueio vale.`);
+      this.log(`${ch.name} contesta o bloqueio de ${reclamante.name}!`);
+      if (this.proveCard(reclamante, pd.blockChar)) {
+        this.log(`${reclamante.name} revelou ${NOMES[pd.blockChar]}! ${ch.name} perde uma influência. O bloqueio vale.`);
         this.startLose(id, { type: 'endTurn' });
       } else {
         this.stats[id].acertos++;
-        this.log(`${blocker.name} estava blefando no bloqueio e perde uma influência!`);
+        this.log(`${reclamante.name} estava blefando no bloqueio e perde uma influência!`);
         this.startLose(pd.blocker, { type: 'resolveAction' });
       }
     }
@@ -278,7 +330,45 @@ class Game {
     pd.blockChar = char;
     pd.stage = 'blockchallenge';
     pd.passed = [];
+    pd.rodada = 1;
+    pd.disputa = null;
     this.log(`${this.byId(id).name} bloqueia dizendo ter ${NOMES[char]}.`);
+    return null;
+  }
+
+  // O contestado insiste: abre a 2ª rodada, em que todos podem contestar de novo
+  insistir(id) {
+    const pd = this.pending;
+    if (this.phase !== 'react' || !pd || pd.stage !== 'defend') return 'Não há nada para decidir agora.';
+    if (id !== this.reclamante()) return 'Só quem foi contestado decide.';
+    const p = this.byId(id);
+    pd.stage = pd.disputa.stage;
+    pd.rodada = 2;
+    pd.passed = [];
+    this.log(`${p.name} insiste! Os outros jogadores podem contestar de novo.`);
+    return null;
+  }
+
+  // O contestado desiste: ninguém revela carta nem perde influência
+  desistir(id) {
+    const pd = this.pending;
+    if (this.phase !== 'react' || !pd || pd.stage !== 'defend') return 'Não há nada para decidir agora.';
+    if (id !== this.reclamante()) return 'Só quem foi contestado decide.';
+    const p = this.byId(id);
+    const emBloqueio = pd.disputa.stage === 'blockchallenge';
+    const custo = Math.min(DESISTIR_CUSTA, p.coins);
+    p.coins -= custo;
+    const extra = custo > 0 ? ` (pagou ${custo} moeda${custo > 1 ? 's' : ''})` : '';
+    pd.disputa = null;
+    pd.rodada = 1;
+    if (emBloqueio) {
+      pd.stage = 'block';
+      this.log(`${p.name} desistiu do bloqueio${extra}. Ninguém perde influência e a ação continua.`);
+      this.resolveAction();
+    } else {
+      this.log(`${p.name} desistiu da ação${extra}. Ninguém perde influência.`);
+      this.endTurn();
+    }
     return null;
   }
 
@@ -315,15 +405,6 @@ class Game {
     this.log(`${actor.name} trocou suas cartas.`);
     this.endTurn();
     return null;
-  }
-  // Revela a carta, devolve ao baralho e compra outra
-  trocarCarta(p, idx) {
-    const carta = p.cards[idx];
-    this.evento({ tipo: 'troca', id: p.id, nome: p.name, char: carta.char });
-    this.log(`${p.name} revelou ${NOMES[carta.char]} e trocou a carta por outra do baralho.`);
-    this.deck.push(carta.char);
-    shuffle(this.deck);
-    carta.char = this.deck.pop();
   }
 
   // Golpe de Estado errado: o alvo escolhe qual carta revelar e trocar
@@ -498,8 +579,8 @@ class Game {
     this.log(`Vez de ${this.cur().name}.`);
   }
 
-    // ---------- cronômetro de turno ----------
-  // Quem o jogo está esperando agora? (usado pelo servidor para o cronômetro)
+  // ---------- cronômetro de turno ----------
+  // Quem o jogo está esperando agora? (usado pelo servidor para o cronômetro e para os bots)
   esperando() {
     const pd = this.pending;
     const k = (txt) => `${txt}:${this.logSeq}`;
@@ -552,6 +633,10 @@ class Game {
         break;
       }
       case 'react':
+        if (pd.stage === 'defend') {
+          this.insistir(this.reclamante()); // sem resposta, a ação segue em frente
+          break;
+        }
         for (const id of ids) {
           if (this.phase !== 'react' || this.pending !== pd || pd.stage !== estagio) break;
           this.pass(id);
@@ -598,8 +683,10 @@ class Game {
     const pd = this.pending;
     if (this.phase === 'turn' && this.cur().id === id) this.endTurn();
     else if (this.phase === 'react') {
+      const noBloqueio =
+        pd.stage === 'blockchallenge' || (pd.stage === 'defend' && pd.disputa && pd.disputa.stage === 'blockchallenge');
       if (id === pd.actor) this.endTurn();
-      else if (pd.stage === 'blockchallenge' && id === pd.blocker) this.resolveAction();
+      else if (noBloqueio && id === pd.blocker) this.resolveAction();
       else this.checkAllPassed();
     } else if (this.phase === 'lose' && this.loseInfo.player === id) {
       const next = this.loseInfo.next;
@@ -618,17 +705,19 @@ class Game {
   }
 
   // ---------- o que cada jogador pode ver ----------
-    view(viewerId) {
+  view(viewerId) {
     const pd = this.pending;
 
-    // o que eu posso responder agora (contestar, bloquear, deixar passar)
+    // o que eu posso responder agora (contestar, bloquear, deixar passar ou, se fui contestado, insistir/desistir)
     let myReact = null;
     if (this.phase === 'react') {
       const ok = this.responders().some((r) => r.id === viewerId) && !pd.passed.includes(viewerId);
       if (ok) {
         myReact = {
           stage: pd.stage,
-          canChallenge: pd.stage !== 'block',
+          rodada: pd.rodada || 1,
+          defender: pd.stage === 'defend',
+          canChallenge: pd.stage === 'challenge' || pd.stage === 'blockchallenge',
           blockChars: pd.stage === 'block' ? ACTIONS[pd.type].blockedBy : [],
         };
       }
@@ -671,6 +760,7 @@ class Game {
       logs: this.logs,
       logSeq: this.logSeq,
       deckCount: this.deck.length,
+      dupla: this.duplaContestacao,
       players: this.players.map((p) => ({
         id: p.id,
         name: p.name,
@@ -683,7 +773,17 @@ class Game {
         ),
       })),
       pending: pd
-        ? { actor: pd.actor, type: pd.type, target: pd.target, char: pd.char, stage: pd.stage, blocker: pd.blocker, blockChar: pd.blockChar }
+        ? {
+            actor: pd.actor,
+            type: pd.type,
+            target: pd.target,
+            char: pd.char,
+            stage: pd.stage,
+            blocker: pd.blocker,
+            blockChar: pd.blockChar,
+            rodada: pd.rodada || 1,
+            disputa: pd.disputa ? { stage: pd.disputa.stage, contestador: pd.disputa.contestador } : null,
+          }
         : null,
       lose: this.phase === 'lose' ? this.loseInfo.player : null,
       swap: this.phase === 'swap' ? this.swapInfo.player : null,

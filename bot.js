@@ -8,8 +8,8 @@ const PERSONAGENS = ['duque', 'assassino', 'condessa', 'capitao', 'embaixador', 
 const VALOR = { duque: 5, assassino: 4.5, capitao: 3.5, condessa: 3, inquisidor: 2.5, embaixador: 2 };
 
 const NIVEIS = {
-  facil: { blefe: 0.3, contesta: 0.06, contestaComigo: 0.2, bloqueiaBlefe: 0.2, golpe: 0.5, memoria: false },
-  esperto: { blefe: 0.45, contesta: 0.14, contestaComigo: 0.4, bloqueiaBlefe: 0.5, golpe: 0.8, memoria: true },
+  facil: { blefe: 0.3, contesta: 0.06, contestaComigo: 0.2, bloqueiaBlefe: 0.2, golpe: 0.5, insisteBlefe: 0.4, memoria: false },
+  esperto: { blefe: 0.45, contesta: 0.14, contestaComigo: 0.4, bloqueiaBlefe: 0.5, golpe: 0.8, insisteBlefe: 0.2, memoria: true },
 };
 
 const sorte = (p) => Math.random() < p;
@@ -126,15 +126,36 @@ function jogadaDoTurno(ctx, cfg) {
 }
 
 // devo contestar quem diz ter esse personagem?
-function deveContestar(ctx, cfg, char, comigo) {
+function deveContestar(ctx, cfg, char, comigo, v) {
+  const pd = v.pending;
+  const rodada = pd.rodada || 1;
   let p = comigo ? cfg.contestaComigo : cfg.contesta;
+
+  if (v.dupla && rodada === 1) {
+    p = Math.min(0.9, p * 1.6); // a 1ª contestação não custa nada: é só um "será mesmo?"
+  } else if (rodada === 2) {
+    const fuiEu = pd.disputa && pd.disputa.contestador === ctx.eu.id;
+    p = fuiEu ? Math.max(p, 0.55) : p * 0.7; // quem insistiu parece confiante
+  }
+
   if (cfg.memoria) {
     const fora = conhecidas(ctx, char);
     if (fora >= ctx.copias) return true; // todas as cópias estão em outro lugar: é blefe certo
     if (fora === ctx.copias - 1) p += 0.25; // só resta uma cópia
   }
-  if (ctx.minhas.length === 1) p *= 0.5; // contestar errado me eliminaria
+  const semRisco = v.dupla && rodada === 1;
+  if (ctx.minhas.length === 1 && !semRisco) p *= 0.5; // contestar errado me eliminaria
   return sorte(Math.max(0, Math.min(0.9, p)));
+}
+
+// fui contestado: insisto ou desisto?
+function decidirInsistencia(v, ctx, cfg) {
+  const pd = v.pending;
+  const char = pd.disputa && pd.disputa.stage === 'blockchallenge' ? pd.blockChar : pd.char;
+  const tenho = ctx.minhas.includes(char);
+  let p = tenho ? 0.97 : cfg.insisteBlefe;
+  if (!tenho && cfg.memoria && (ctx.reveladas[char] || 0) >= ctx.copias) p = 0.02; // todos sabem que é blefe
+  return sorte(p) ? { evento: 'insistir' } : { evento: 'desistir' };
 }
 
 function reagir(v, ctx, cfg) {
@@ -143,9 +164,11 @@ function reagir(v, ctx, cfg) {
   const euId = ctx.eu.id;
   const passar = { evento: 'passar' };
 
+  if (r.defender) return decidirInsistencia(v, ctx, cfg);
+
   if (r.stage === 'challenge') {
     if (!r.canChallenge || !pd.char) return passar;
-    return deveContestar(ctx, cfg, pd.char, pd.target === euId) ? { evento: 'contestar' } : passar;
+    return deveContestar(ctx, cfg, pd.char, pd.target === euId, v) ? { evento: 'contestar' } : passar;
   }
 
   if (r.stage === 'block') {
@@ -165,8 +188,9 @@ function reagir(v, ctx, cfg) {
   }
 
   // blockchallenge: contestar o bloqueio de outro jogador
-  return deveContestar(ctx, cfg, pd.blockChar, pd.actor === euId) ? { evento: 'contestar' } : passar;
+  return deveContestar(ctx, cfg, pd.blockChar, pd.actor === euId, v) ? { evento: 'contestar' } : passar;
 }
+
 
 function inspecionar(v, ctx, cfg, botId) {
   const ins = v.inspect;

@@ -69,10 +69,13 @@ teste('O tutorial pode ser concluído seguindo as dicas', () => {
   assert.ok(!tutorial.permitido(tut, g, 'acao', { type: 'taxas' }));
   humano('acao', { type: 'renda' });
 
-  // passo 1: o bot blefa com Taxas e o humano contesta
+  // passo 1: o bot blefa com Taxas; o humano contesta, o bot insiste e o humano contesta de novo
   assert.strictEqual(tut.passo, 1);
   assert.strictEqual(g.pending.type, 'taxas');
   assert.ok(!tutorial.permitido(tut, g, 'passar'));
+  humano('contestar');
+  assert.strictEqual(g.pending.stage, 'challenge'); // o professor insistiu
+  assert.strictEqual(g.pending.rodada, 2);
   humano('contestar');
 
   // passo 2: Taxas de verdade
